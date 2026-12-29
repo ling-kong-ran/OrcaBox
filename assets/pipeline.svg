@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 356" width="1200" height="356" role="img" aria-label="OrcaBox Online Packaging to Air-Gapped Offline Deployment Architecture">
+  <defs>
+    <linearGradient id="pbg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#09090b"/>
+      <stop offset="50%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#09090b"/>
+    </linearGradient>
+    <linearGradient id="lineOnline" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="lineOffline" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+    <pattern id="pgrid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#94a3b8" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+    <clipPath id="pclip">
+      <rect width="1200" height="356" rx="16"/>
+    </clipPath>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      @keyframes flowX {
+        0% { stroke-dashoffset: 24; }
+        100% { stroke-dashoffset: 0; }
+      }
+      @keyframes wallPulse {
+        0%, 100% { stroke-opacity: 0.35; }
+        50% { stroke-opacity: 0.85; }
+      }
+      .wire { stroke-dasharray: 6 6; animation: flowX 1.5s linear infinite; }
+      .airgap-wall { stroke-dasharray: 6 6; animation: wallPulse 3s ease-in-out infinite; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#pclip)">
+    <rect width="1200" height="356" fill="url(#pbg)"/>
+    <rect width="1200" height="356" fill="url(#pgrid)"/>
+
+    <!-- Header bar -->
+    <text x="30" y="34" fill="#f8fafc" font-size="15" font-weight="700" class="sans">跨网离线交付全链路 · Online Packaging → Air-Gap Transfer → Offline Deployment</text>
+    <text x="1170" y="34" text-anchor="end" fill="#64748b" font-size="11.5" class="mono">Win · macOS · Linux (amd64 / arm64)</text>
+    <line x1="24" y1="48" x2="1176" y2="48" stroke="#1e293b"/>
+
+    <!-- ZONE 1: ONLINE PACKER -->
+    <g transform="translate(24, 66)">
+      <rect x="0" y="0" width="386" height="266" rx="14" fill="#111827" fill-opacity="0.88" stroke="#4f46e5" stroke-opacity="0.55" stroke-width="1.3"/>
+      <rect x="14" y="14" width="132" height="22" rx="6" fill="#312e81" fill-opacity="0.7"/>
+      <text x="80" y="29" text-anchor="middle" fill="#c7d2fe" font-size="11" font-weight="700" class="mono">STEP 1 · 外网打包端</text>
+      <text x="370" y="29" text-anchor="end" fill="#818cf8" font-size="11.5" font-weight="600" class="mono">OrcaBox-Packer</text>
+
+      <!-- 4 ingredient boxes -->
+      <rect x="16" y="48" width="172" height="58" rx="9" fill="#1e293b" stroke="#334155"/>
+      <text x="28" y="70" fill="#f1f5f9" font-size="12.5" font-weight="700" class="sans">Orca 工作台 + 运行时</text>
+      <text x="28" y="90" fill="#94a3b8" font-size="11" class="mono">Node 24 LTS · Python</text>
+
+      <rect x="198" y="48" width="172" height="58" rx="9" fill="#1e293b" stroke="#334155"/>
+      <text x="210" y="70" fill="#f1f5f9" font-size="12.5" font-weight="700" class="sans">22 款 AI 助手配方</text>
+      <text x="210" y="90" fill="#94a3b8" font-size="11" class="mono">Claude · Codex · Agy…</text>
+
+      <rect x="16" y="116" width="172" height="58" rx="9" fill="#1e293b" stroke="#334155"/>
+      <text x="28" y="138" fill="#f1f5f9" font-size="12.5" font-weight="700" class="sans">技能 &amp; MCP 扩展</text>
+      <text x="28" y="158" fill="#94a3b8" font-size="11" class="mono">SKILL.md · npm · Wheel</text>
+
+      <rect x="198" y="116" width="172" height="58" rx="9" fill="#1e293b" stroke="#334155"/>
+      <text x="210" y="138" fill="#f1f5f9" font-size="12.5" font-weight="700" class="sans">加速 &amp; 断点续传</text>
+      <text x="210" y="158" fill="#7dd3fc" font-size="11" class="mono">4x Range · 16x npm</text>
+
+      <!-- Packer footer strip -->
+      <rect x="16" y="186" width="354" height="64" rx="9" fill="#1e1b4b" fill-opacity="0.55" stroke="#4f46e5" stroke-opacity="0.45"/>
+      <text x="28" y="208" fill="#e0e7ff" font-size="12" font-weight="700" class="sans">按目标系统 / 架构生成 3 类离线包</text>
+      <text x="28" y="228" fill="#a5b4fc" font-size="11" class="mono">完整离线安装包 · 助手更新包 · 扩展更新包</text>
+      <text x="28" y="243" fill="#94a3b8" font-size="10.5" class="sans">禁用 npm 安装脚本 · 预编译 Python Wheel · 整包 SHA-256</text>
+    </g>
+
+    <!-- CONNECTOR 1 -> 2 -->
+    <path d="M 410 199 L 472 199" fill="none" stroke="url(#lineOnline)" stroke-width="2.4" class="wire"/>
+    <circle r="4.5" fill="#818cf8">
+      <animateMotion dur="2s" begin="-0.6s" repeatCount="indefinite" path="M 410 199 L 472 199"/>
+    </circle>
+
+    <!-- ZONE 2: AIR-GAP TRANSFER BOUNDARY -->
+    <g transform="translate(472, 66)">
+      <!-- Vertical air-gap boundary indicator -->
+      <line x1="128" y1="-8" x2="128" y2="274" stroke="#f59e0b" stroke-width="1.6" class="airgap-wall"/>
+
+      <rect x="0" y="34" width="256" height="198" rx="14" fill="#0f172a" fill-opacity="0.96" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.4"/>
+      <rect x="52" y="18" width="152" height="24" rx="12" fill="#451a03" stroke="#f59e0b" stroke-opacity="0.8"/>
+      <text x="128" y="34" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="700" class="mono">AIR-GAP · 物理隔离边界</text>
+
+      <!-- Bundle artifact box -->
+      <rect x="18" y="56" width="220" height="58" rx="9" fill="#1e293b" stroke="#38bdf8" stroke-opacity="0.5"/>
+      <text x="128" y="79" text-anchor="middle" fill="#e0f2fe" font-size="12.5" font-weight="700" class="mono">OrcaBox-&lt;os&gt;-&lt;arch&gt;.zip</text>
+      <text x="128" y="99" text-anchor="middle" fill="#7dd3fc" font-size="11" class="sans">无需手动解压 · 拖放或同目录自动识别</text>
+
+      <rect x="18" y="124" width="220" height="44" rx="9" fill="#1e293b" stroke="#475569"/>
+      <text x="128" y="144" text-anchor="middle" fill="#f1f5f9" font-size="12" font-weight="600" class="mono">OrcaBox-Installer</text>
+      <text x="128" y="160" text-anchor="middle" fill="#94a3b8" font-size="10.5" class="sans">匹配目标机系统（支持团队分发版）</text>
+
+      <rect x="18" y="178" width="220" height="38" rx="8" fill="#064e3b" fill-opacity="0.45" stroke="#10b981" stroke-opacity="0.45"/>
+      <text x="128" y="201" text-anchor="middle" fill="#a7f3d0" font-size="11" font-weight="600" class="mono">SHA256SUMS.txt · 逐载荷核验</text>
+    </g>
+
+    <!-- CONNECTOR 2 -> 3 -->
+    <path d="M 728 199 L 790 199" fill="none" stroke="url(#lineOffline)" stroke-width="2.4" class="wire"/>
+    <circle r="4.5" fill="#34d399">
+      <animateMotion dur="2s" begin="-1.3s" repeatCount="indefinite" path="M 728 199 L 790 199"/>
+    </circle>
+
+    <!-- ZONE 3: OFFLINE INSTALLER -->
+    <g transform="translate(790, 66)">
+      <rect x="0" y="0" width="386" height="266" rx="14" fill="#111827" fill-opacity="0.88" stroke="#10b981" stroke-opacity="0.55" stroke-width="1.3"/>
+      <rect x="14" y="14" width="132" height="22" rx="6" fill="#064e3b" fill-opacity="0.75"/>
+      <text x="80" y="29" text-anchor="middle" fill="#a7f3d0" font-size="11" font-weight="700" class="mono">STEP 3 · 内网安装端</text>
+      <text x="370" y="29" text-anchor="end" fill="#34d399" font-size="11.5" font-weight="600" class="mono">OrcaBox-Installer</text>
+
+      <!-- 4 deployment capability boxes -->
+      <rect x="16" y="48" width="172" height="58" rx="9" fill="#1e293b" stroke="#334155"/>
+      <text x="28" y="70" fill="#f1f5f9" font-size="12.5" font-weight="700" class="sans">离线展开 &amp; 原位升级</text>
+      <text x="28" y="90" fill="#94a3b8" font-size="11" class="sans">验签更新 Orca 保留数据</text>
+
+      <rect x="198" y="48" width="172" height="58" rx="9" fill="#1e293b" stroke="#334155"/>
+      <text x="210" y="70" fill="#f1f5f9" font-size="12.5" font-weight="700" class="sans">统一模型网关同步</text>
+      <text x="210" y="90" fill="#94a3b8" font-size="11" class="mono">OpenAI · Anthropic</text>
+
+      <rect x="16" y="116" width="172" height="58" rx="9" fill="#1e293b" stroke="#334155"/>
+      <text x="28" y="138" fill="#f1f5f9" font-size="12.5" font-weight="700" class="sans">CLI · 技能 · 图形聊天</text>
+      <text x="28" y="158" fill="#94a3b8" font-size="11" class="sans">自动接入离线技能与 MCP</text>
+
+      <rect x="198" y="116" width="172" height="58" rx="9" fill="#1e293b" stroke="#334155"/>
+      <text x="210" y="138" fill="#f1f5f9" font-size="12.5" font-weight="700" class="sans">快照保护 &amp; 一键回滚</text>
+      <text x="210" y="158" fill="#6ee7b7" font-size="11" class="sans">密钥独立存放 · 不改个人配置</text>
+
+      <!-- Installer footer strip -->
+      <rect x="16" y="186" width="354" height="64" rx="9" fill="#064e3b" fill-opacity="0.38" stroke="#10b981" stroke-opacity="0.45"/>
+      <text x="28" y="208" fill="#ecfdf5" font-size="12" font-weight="700" class="sans">即点即用 · 团队分发版一键固化</text>
+      <text x="28" y="228" fill="#a7f3d0" font-size="11" class="mono">bin/OrcaBox-Start · 预置内网网关 &amp; 团队资产</text>
+      <text x="28" y="243" fill="#94a3b8" font-size="10.5" class="sans">后台最小化保活 30 分钟重连 · 仅退出并重启受管工作台</text>
+    </g>
+
+    <rect x="0.75" y="0.75" width="1198.5" height="354.5" rx="15.5" fill="none" stroke="#334155" stroke-opacity="0.7" stroke-width="1.5"/>
+  </g>
+</svg>

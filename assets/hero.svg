@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="OrcaBox — Air-Gapped Offline Packager and Installer for Orca Workbench">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#09090b"/>
+      <stop offset="52%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <radialGradient id="glowIndigo" cx="18%" cy="48%" r="44%">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.28"/>
+      <stop offset="65%" stop-color="#4f46e5" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#4f46e5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowEmerald" cx="84%" cy="52%" r="36%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.22"/>
+      <stop offset="65%" stop-color="#047857" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#047857" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="60%" stop-color="#e0e7ff"/>
+      <stop offset="100%" stop-color="#a5b4fc"/>
+    </linearGradient>
+    <linearGradient id="boxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+    <linearGradient id="beamGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.1"/>
+      <stop offset="50%" stop-color="#818cf8" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0.95"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94a3b8" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+    <clipPath id="cardClip">
+      <rect width="1200" height="320" rx="18"/>
+    </clipPath>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      @keyframes floatSlow {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-5px); }
+      }
+      @keyframes spinSlow {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+      @keyframes pulseSoft {
+        0%, 100% { opacity: 0.45; }
+        50% { opacity: 1; }
+      }
+      @keyframes dashFlow {
+        0% { stroke-dashoffset: 24; }
+        100% { stroke-dashoffset: 0; }
+      }
+      .emblem-float { animation: floatSlow 4.8s ease-in-out infinite; }
+      .ring-spin { animation: spinSlow 28s linear infinite; transform-origin: 0px 0px; }
+      .pulse-dot { animation: pulseSoft 2.4s ease-in-out infinite; }
+      .flow-line { stroke-dasharray: 6 6; animation: dashFlow 1.4s linear infinite; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect width="1200" height="320" fill="url(#bg)"/>
+    <rect width="1200" height="320" fill="url(#grid)"/>
+    <rect width="1200" height="320" fill="url(#glowIndigo)"/>
+    <rect width="1200" height="320" fill="url(#glowEmerald)"/>
+
+    <!-- Subtle top accent bar -->
+    <rect x="0" y="0" width="1200" height="3" fill="url(#beamGrad)"/>
+
+    <!-- LEFT: Isometric OrcaBox Emblem (faithful to web/icon.svg) -->
+    <g transform="translate(128, 160)">
+      <g class="ring-spin">
+        <circle cx="0" cy="0" r="76" fill="none" stroke="#6366f1" stroke-opacity="0.32" stroke-width="1.5" stroke-dasharray="6 8"/>
+      </g>
+      <circle cx="0" cy="0" r="64" fill="#18181b" stroke="#6366f1" stroke-opacity="0.45" stroke-width="1.5"/>
+      <g class="emblem-float">
+        <rect x="-44" y="-44" width="88" height="88" rx="22" fill="#111827" stroke="url(#boxGrad)" stroke-width="2"/>
+        <!-- 3-layer isometric box mark scaled cleanly from web/icon.svg -->
+        <g transform="translate(-38, -38) scale(2.375)">
+          <path d="M16 6 5.5 11.25 16 16.5 26.5 11.25 16 6Z" fill="#6366f1" fill-opacity="0.22" stroke="#ffffff" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.75"/>
+          <path d="M5.5 16 16 21.25 26.5 16" fill="none" stroke="#a5b4fc" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.75"/>
+          <path d="M5.5 20.75 16 26 26.5 20.75" fill="none" stroke="#34d399" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.75"/>
+        </g>
+      </g>
+      <!-- Status badge under emblem -->
+      <rect x="-56" y="88" width="112" height="24" rx="12" fill="#064e3b" fill-opacity="0.55" stroke="#10b981" stroke-opacity="0.45"/>
+      <circle cx="-38" cy="100" r="4" fill="#34d399" class="pulse-dot"/>
+      <text x="-27" y="104" fill="#a7f3d0" font-size="11" font-weight="600" class="mono">SHA-256 OK</text>
+    </g>
+
+    <!-- CENTER: Title, Tagline, Spec Pills -->
+    <g transform="translate(244, 62)">
+      <!-- Eyebrow pill -->
+      <rect x="0" y="0" width="234" height="24" rx="12" fill="#312e81" fill-opacity="0.55" stroke="#6366f1" stroke-opacity="0.5"/>
+      <text x="14" y="16" fill="#c7d2fe" font-size="11" font-weight="600" letter-spacing="1.2" class="mono">AIR-GAPPED DEPLOYMENT SUITE</text>
+
+      <!-- Main Title -->
+      <text x="0" y="76" fill="url(#titleGrad)" font-size="54" font-weight="800" letter-spacing="-1.2" class="sans">OrcaBox</text>
+
+      <!-- Subtitle -->
+      <text x="0" y="114" fill="#cbd5e1" font-size="17" font-weight="500" class="sans">外网打包 · 内网离线部署 Orca 工作台、AI 助手、技能与 MCP</text>
+      <text x="0" y="140" fill="#94a3b8" font-size="13" class="sans">Go 单文件零前端依赖 · 5 平台交叉打包 · 断点续传 · 统一网关 · 一键回滚</text>
+
+      <!-- 4 Spec Pills -->
+      <g transform="translate(0, 166)">
+        <rect x="0" y="0" width="128" height="30" rx="8" fill="#1e293b" stroke="#334155"/>
+        <text x="64" y="19" text-anchor="middle" fill="#e2e8f0" font-size="12" font-weight="600" class="mono">5 Platforms</text>
+
+        <rect x="138" y="0" width="142" height="30" rx="8" fill="#1e293b" stroke="#334155"/>
+        <text x="209" y="19" text-anchor="middle" fill="#c7d2fe" font-size="12" font-weight="600" class="mono">22 Agent Recipes</text>
+
+        <rect x="290" y="0" width="146" height="30" rx="8" fill="#1e293b" stroke="#334155"/>
+        <text x="363" y="19" text-anchor="middle" fill="#7dd3fc" font-size="12" font-weight="600" class="mono">4x Range · 16x npm</text>
+
+        <rect x="446" y="0" width="136" height="30" rx="8" fill="#1e293b" stroke="#334155"/>
+        <text x="514" y="19" text-anchor="middle" fill="#6ee7b7" font-size="12" font-weight="600" class="mono">1-Click Rollback</text>
+      </g>
+    </g>
+
+    <!-- RIGHT: Live Air-Gap Transfer Telemetry Card -->
+    <g transform="translate(876, 46)">
+      <rect x="0" y="0" width="286" height="228" rx="14" fill="#0b1120" fill-opacity="0.88" stroke="#334155" stroke-width="1.2"/>
+      <!-- Card header -->
+      <circle cx="20" cy="22" r="4.5" fill="#4f46e5"/>
+      <circle cx="34" cy="22" r="4.5" fill="#38bdf8"/>
+      <circle cx="48" cy="22" r="4.5" fill="#10b981"/>
+      <text x="64" y="26" fill="#94a3b8" font-size="11" font-weight="600" class="mono">AIR-GAP PIPELINE</text>
+      <line x1="0" y1="40" x2="286" y2="40" stroke="#1e293b"/>
+
+      <!-- Online Packer Node -->
+      <rect x="18" y="54" width="250" height="44" rx="9" fill="#1e1b4b" fill-opacity="0.65" stroke="#4f46e5" stroke-opacity="0.6"/>
+      <text x="32" y="73" fill="#e0e7ff" font-size="12.5" font-weight="700" class="mono">OrcaBox-Packer</text>
+      <text x="254" y="73" text-anchor="end" fill="#818cf8" font-size="10.5" class="mono">ONLINE</text>
+      <text x="32" y="90" fill="#94a3b8" font-size="11" class="sans">Orca + 助手 + SKILL.md + MCP → ZIP</text>
+
+      <!-- Animated Air-Gap Transfer Bridge (orb travels cleanly behind pill) -->
+      <line x1="143" y1="98" x2="143" y2="146" stroke="url(#beamGrad)" stroke-width="2" class="flow-line"/>
+      <circle r="4" fill="#34d399">
+        <animateMotion dur="2.2s" begin="-0.7s" repeatCount="indefinite" path="M 143 99 L 143 145"/>
+      </circle>
+      <rect x="78" y="111" width="130" height="22" rx="11" fill="#0f172a" stroke="#475569"/>
+      <text x="143" y="126" text-anchor="middle" fill="#cbd5e1" font-size="10.5" font-weight="600" class="mono">ZIP + SHA256SUMS</text>
+
+      <!-- Offline Installer Node -->
+      <rect x="18" y="146" width="250" height="64" rx="9" fill="#064e3b" fill-opacity="0.42" stroke="#10b981" stroke-opacity="0.6"/>
+      <text x="32" y="166" fill="#ecfdf5" font-size="12.5" font-weight="700" class="mono">OrcaBox-Installer</text>
+      <text x="254" y="166" text-anchor="end" fill="#34d399" font-size="10.5" class="mono">OFFLINE</text>
+      <text x="32" y="184" fill="#a7f3d0" font-size="11" class="sans">验签展开 · 统一网关同步 · 一键回滚</text>
+      <text x="32" y="200" fill="#6ee7b7" font-size="10.5" class="mono">Zero internet · No model weights</text>
+    </g>
+
+    <!-- Border overlay -->
+    <rect x="0.75" y="0.75" width="1198.5" height="318.5" rx="17.5" fill="none" stroke="#334155" stroke-opacity="0.7" stroke-width="1.5"/>
+  </g>
+</svg>
