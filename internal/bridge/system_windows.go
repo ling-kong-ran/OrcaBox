@@ -182,16 +182,47 @@ func linkDir(target, name string) error {
 	return err
 }
 
-// Keep the existing file's access list and inheritance policy. Renaming
-// the private temporary file alone would silently discard custom ACLs.
+// A sibling temporary file often inherits the exact policy of the original.
+// Reapplying an inherited DACL can cause Windows to recompute its entries.
+// Only reuse it if the access list and inheritance flags already match.
+func chatACL(name string) (*windows.SECURITY_DESCRIPTOR, error) {
+	sd, err := windows.GetNamedSecurityInfo(name, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return nil, err
+	}
+	if acl, _, err := sd.DACL(); err != nil || acl == nil || sd.String() == "" {
+		return nil, errChatPath
+	}
+	return sd, nil
+}
+
+func matchesChatACL(name string, expected *windows.SECURITY_DESCRIPTOR) bool {
+	actual, err := chatACL(name)
+	return err == nil && actual.String() == expected.String()
+}
+
+func prepareChatTemp(src, dst string, existing bool) error {
+	if existing {
+		if sd, err := chatACL(src); err == nil && matchesChatACL(dst, sd) {
+			return nil
+		}
+	}
+	return restrictKey(dst)
+}
+
+// Recheck just before publication. Preserve custom access lists as well
+// as inherited permissions. A mismatch must leave the original in place.
 func preserveChatPermissions(src, dst string, _ os.FileMode) error {
-	sd, err := windows.GetNamedSecurityInfo(src, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	sd, err := chatACL(src)
 	if err != nil {
 		return err
 	}
+	if matchesChatACL(dst, sd) {
+		return nil
+	}
 	dacl, _, err := sd.DACL()
-	if err != nil || dacl == nil {
-		return errChatPath
+	if err != nil {
+		return err
 	}
 	control, _, err := sd.Control()
 	if err != nil {
@@ -204,8 +235,7 @@ func preserveChatPermissions(src, dst string, _ os.FileMode) error {
 	if err = windows.SetNamedSecurityInfo(dst, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|flags, nil, nil, dacl, nil); err != nil {
 		return err
 	}
-	after, err := windows.GetNamedSecurityInfo(dst, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
-	if err != nil || sd.String() == "" || after.String() != sd.String() {
+	if !matchesChatACL(dst, sd) {
 		return errChatPath
 	}
 	return nil

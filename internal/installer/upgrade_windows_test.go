@@ -471,7 +471,7 @@ func TestOrcaUpgradeCommand(t *testing.T) {
 }
 
 func TestOrcaUpgradeFolderBoundaries(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTempDir(t)
 	profile := filepath.Join(root, "用户 甲")
 	dirs := orcaUserDirs{filepath.Join(profile, "AppData", "Roaming"), profile, filepath.Join(profile, "AppData", "Local")}
 	install := filepath.Join(root, "deploy", "OrcaBox")
@@ -514,12 +514,12 @@ func TestOrcaUpgradeFolderBoundaries(t *testing.T) {
 
 func TestOrcaUpgradeRejectsJunctions(t *testing.T) {
 	dirs := orcaSandbox(t)
-	install := t.TempDir()
-	desktop := t.TempDir()
+	install := physicalTempDir(t)
+	desktop := physicalTempDir(t)
 	if !safeUpdateFolders(desktop, install, dirs) {
 		t.Fatal("unexpected initial folder check")
 	}
-	link := filepath.Join(t.TempDir(), "alias")
+	link := filepath.Join(physicalTempDir(t), "alias")
 	orcaTestJunction(t, link, desktop)
 	f, err := os.Open(link)
 	must(t, err)

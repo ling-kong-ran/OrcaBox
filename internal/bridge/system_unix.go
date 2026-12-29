@@ -96,6 +96,8 @@ func addPathDir(bin string) error {
 	return nil
 }
 
+func prepareChatTemp(_, dst string, _ bool) error { return restrictKey(dst) }
+
 func preserveChatPermissions(_, dst string, mode os.FileMode) error {
 	return os.Chmod(dst, mode.Perm())
 }

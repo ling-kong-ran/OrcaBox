@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -17,9 +18,13 @@ func TestOrcaPeerIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	self, err = filepath.EvalSymlinks(self)
-	if err != nil {
-		t.Fatal(err)
+	// On Windows the kernel reports the spelling used to launch the image,
+	// which can include an 8.3 name in the Go build directory.
+	if runtime.GOOS != "windows" {
+		self, err = filepath.EvalSymlinks(self)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	other := filepath.Join(t.TempDir(), filepath.Base(self))
 	if err := os.WriteFile(other, []byte("different application"), 0600); err != nil {

@@ -343,7 +343,7 @@ func saveChatPreference(home string, configDirs []string, name string, original 
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
-	if err := restrictKey(tmp.Name()); err != nil {
+	if err := prepareChatTemp(name, tmp.Name(), original.info != nil); err != nil {
 		return err
 	}
 	if _, err := tmp.Write(data); err != nil {
