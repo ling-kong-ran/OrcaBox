@@ -20,9 +20,18 @@ import (
 	"orcabox/internal/schema"
 )
 
+// Normal fixtures use physical paths just like the OS user directories.
+// Windows TEMP can use an 8.3 name and macOS TMPDIR can start with /var.
+func physicalTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	return dir
+}
+
 func isolatedServiceProfile(t *testing.T) string {
 	t.Helper()
-	profile := t.TempDir()
+	profile := physicalTempDir(t)
 	for _, name := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(name, profile)
 	}

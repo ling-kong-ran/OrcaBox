@@ -16,15 +16,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The Windows TEMP directory may use an 8.3 alias. A normal test location
-// must use the actual path, just like the directories returned by KnownFolderPath.
-func physicalTempDir(t *testing.T) string {
-	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	must(t, err)
-	return dir
-}
-
 // Never resolve the real Windows profile in these tests. All three known
 // directories and any junction targets are synthetic, on the test volume.
 func orcaSandbox(t *testing.T) orcaUserDirs {

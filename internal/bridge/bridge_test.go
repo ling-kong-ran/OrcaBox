@@ -27,7 +27,11 @@ func must(t *testing.T, err error) {
 }
 func tempProfile(t *testing.T) string {
 	t.Helper()
-	home := filepath.Join(t.TempDir(), "用户 目录")
+	// macOS exposes its temporary root through /var, a link to /private/var.
+	// Keep the synthetic home on its physical path, like a real user profile.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	home := filepath.Join(root, "用户 目录")
 	must(t, os.MkdirAll(home, 0700))
 	for _, name := range []string{"HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(name, home)
