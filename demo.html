@@ -1,0 +1,1576 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OrcaBox — 离线 AI 助手部署工具</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-2: #f9fafb;
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.14);
+      --ink: #0f172a;
+      --ink-2: #475569;
+      --ink-3: #94a3b8;
+      --brand: #18181b;
+      --brand-hover: #27272a;
+      --accent: #4f46e5;
+      --accent-soft: #eef2ff;
+      --accent-border: rgba(79, 70, 229, 0.28);
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --radius: 18px;
+      --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.03);
+      --shadow-md: 0 12px 32px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+      --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.14);
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font);
+      background: radial-gradient(1200px 600px at 50% -100px, #ffffff 0%, var(--bg) 65%);
+      color: var(--ink);
+      line-height: 1.55;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    svg { display: block; flex-shrink: 0; }
+
+    /* Top Header */
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 64px;
+      background: rgba(246, 247, 249, 0.8);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 24px;
+    }
+
+    .header-inner {
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 650;
+      font-size: 14.5px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--brand);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Segmented Control */
+    .seg {
+      display: inline-flex;
+      background: rgba(15, 23, 42, 0.05);
+      padding: 3px;
+      border-radius: 999px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      padding: 6px 15px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 550;
+      color: var(--ink-2);
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+      white-space: nowrap;
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow-xs);
+    }
+
+    /* Main Container */
+    .canvas {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 36px 24px 128px;
+    }
+
+    .hero {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+    .hero h1 {
+      font-size: 25px;
+      font-weight: 680;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      margin-bottom: 8px;
+    }
+    .hero p {
+      font-size: 14px;
+      color: var(--ink-2);
+      max-width: 540px;
+      margin: 0 auto;
+    }
+
+    /* Surface Card */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+      padding: 24px;
+      margin-bottom: 18px;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+
+    .card-title { font-size: 15px; font-weight: 650; letter-spacing: -0.015em; }
+    .card-sub { font-size: 13px; color: var(--ink-3); margin-top: 2px; }
+
+    /* Preset Bar */
+    .preset-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 13px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow-xs);
+      margin-bottom: 18px;
+    }
+
+    .preset-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    .preset-chip {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink-2);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 550;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s;
+    }
+    .preset-chip:hover { border-color: var(--border-strong); color: var(--ink); }
+    .preset-chip.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+    .saved-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--green);
+      font-weight: 550;
+    }
+    .saved-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+
+    /* Dynamic Sync Pill */
+    .sync-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink-2);
+      font-size: 12px;
+      font-weight: 550;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s;
+    }
+    .sync-btn:hover { border-color: var(--border-strong); color: var(--ink); background: #fff; }
+    .sync-btn.spinning svg { animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .catalog-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+    .search-wrap { position: relative; flex: 1; }
+    .search-wrap svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
+    .search-input {
+      width: 100%;
+      padding: 8px 12px 8px 34px !important;
+      font-size: 13px !important;
+      border-radius: 10px !important;
+      background: var(--surface-2) !important;
+    }
+    .search-input:focus { background: #fff !important; }
+
+    /* Agent Grid */
+    .agent-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 11px; }
+    @media (max-width: 620px) { .agent-grid { grid-template-columns: 1fr; } }
+
+    .agent-card {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 15px 16px;
+      background: var(--surface);
+      cursor: pointer;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      transition: all 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .agent-card:hover { border-color: var(--border-strong); transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+    .agent-card.selected {
+      border-color: var(--accent);
+      background: #fafbff;
+      box-shadow: 0 0 0 1px var(--accent), 0 6px 18px rgba(79, 70, 229, 0.08);
+    }
+
+    .agent-left { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
+    .agent-mark {
+      width: 34px; height: 34px; border-radius: 9px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 700; flex-shrink: 0;
+    }
+    .agent-name { font-size: 14px; font-weight: 650; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .agent-desc { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; line-height: 1.45; }
+
+    .mini-tag {
+      font-size: 10.5px; font-weight: 550; padding: 1px 7px; border-radius: 999px;
+      background: #f1f5f9; color: var(--ink-2);
+    }
+    .mini-tag.gui { background: var(--accent-soft); color: var(--accent); }
+    .mini-tag.green { background: var(--green-soft); color: var(--green); }
+
+    .radio-check {
+      width: 20px; height: 20px; border-radius: 50%;
+      border: 1.5px solid #cbd5e1;
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; background: #fff; flex-shrink: 0; margin-top: 2px;
+      transition: all 0.16s;
+    }
+    .selected .radio-check { background: var(--accent); border-color: var(--accent); }
+
+    .expand-catalog-row {
+      margin-top: 14px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; font-size: 12.5px; color: var(--ink-3);
+    }
+
+    .orca-note {
+      margin-top: 14px; padding: 12px 14px; border-radius: 11px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; font-size: 12.5px; color: var(--ink-2);
+    }
+    .orca-note-left { display: flex; align-items: center; gap: 9px; }
+    .orca-dot {
+      width: 24px; height: 24px; border-radius: 7px;
+      background: var(--accent-soft); color: var(--accent);
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    .locked-bundle-box {
+      margin-top: 14px; padding: 14px 16px; border-radius: 13px;
+      background: var(--green-soft); border: 1px solid rgba(5, 150, 105, 0.18);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .locked-title { font-size: 13.5px; font-weight: 650; color: #065f46; }
+    .locked-sub { font-size: 12.5px; color: #047857; margin-top: 2px; }
+
+    /* Personal / Extra Extensions Box */
+    .extra-ext-box {
+      text-align: left;
+      border: 1px dashed var(--border-strong);
+      border-radius: 12px;
+      padding: 12px 14px;
+      background: var(--surface-2);
+      margin-top: 14px;
+    }
+    .extra-ext-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; font-size: 12.5px; color: var(--ink-2);
+    }
+    .extra-ext-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+    .ext-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 9px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border);
+      font-size: 12px; font-weight: 550; color: var(--ink);
+    }
+    .ext-chip-kind { font-size: 10.5px; color: var(--accent); font-weight: 600; }
+    .ext-chip button {
+      border: none; background: transparent; color: var(--ink-3);
+      cursor: pointer; font-size: 12px; line-height: 1; padding: 0 1px;
+    }
+    .ext-chip button:hover { color: #dc2626; }
+
+    /* Clean List Rows */
+    .clean-list { display: flex; flex-direction: column; }
+    .clean-row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 14px; padding: 13px 4px; border-bottom: 1px solid var(--border);
+    }
+    .clean-row:last-child { border-bottom: none; padding-bottom: 2px; }
+    .clean-row:first-child { padding-top: 4px; }
+    .row-info { min-width: 0; flex: 1; }
+    .row-name { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .row-desc { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+    .row-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+    .icon-btn {
+      border: none; background: transparent; color: var(--ink-3);
+      width: 28px; height: 28px; border-radius: 7px;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .icon-btn:hover { background: #fee2e2; color: #dc2626; }
+
+    /* Switch */
+    .switch { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; cursor: pointer; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; inset: 0; background: #e2e8f0; border-radius: 999px; transition: 0.2s; }
+    .slider:before {
+      content: ""; position: absolute; width: 16px; height: 16px; left: 3px; bottom: 3px;
+      background: #fff; border-radius: 50%; transition: 0.2s; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    }
+    input:checked + .slider { background: var(--brand); }
+    input:checked + .slider:before { transform: translateX(16px); }
+
+    /* Floating Action Pill */
+    .dock {
+      position: fixed;
+      bottom: 24px; left: 50%; transform: translateX(-50%);
+      width: calc(100% - 40px); max-width: 732px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-strong); border-radius: 16px;
+      padding: 12px 14px 12px 20px; box-shadow: var(--shadow-md);
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 14px; z-index: 50;
+    }
+    .dock-text { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+    .dock-meta { font-size: 12px; color: var(--ink-3); margin-top: 1px; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      padding: 9px 16px; border-radius: 10px; font-size: 13.5px; font-weight: 600;
+      cursor: pointer; border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--ink); font-family: inherit;
+      transition: all 0.16s; white-space: nowrap;
+    }
+    .btn:hover { background: var(--surface-2); }
+    .btn-primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+    .btn-primary:hover { background: var(--brand-hover); }
+    .btn-sm { padding: 6px 12px; font-size: 12.5px; border-radius: 8px; }
+    .btn-lg { padding: 13px 22px; font-size: 14.5px; border-radius: 12px; }
+    .btn-link {
+      border: none; background: transparent; color: var(--ink-2);
+      font-size: 12.5px; font-weight: 550; cursor: pointer; padding: 4px 6px; font-family: inherit;
+    }
+    .btn-link:hover { color: var(--ink); }
+    .btn-link-muted { color: var(--ink-3); font-weight: 500; }
+
+    /* ==================== OFFLINE INSTALLER ==================== */
+    .offline-stage {
+      min-height: calc(100vh - 64px);
+      display: flex; align-items: center; justify-content: center;
+      padding: 32px 20px;
+    }
+
+    .inst-window {
+      width: 100%; max-width: 468px;
+      background: var(--surface); border-radius: 24px;
+      border: 1px solid var(--border); box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+
+    .inst-chrome {
+      height: 42px; padding: 0 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; color: var(--ink-3);
+    }
+    .traffic { display: flex; gap: 6px; }
+    .traffic span { width: 9px; height: 9px; border-radius: 50%; background: #e2e8f0; }
+
+    .inst-body { padding: 34px 30px 26px; text-align: center; }
+
+    .emblem {
+      width: 58px; height: 58px; border-radius: 17px; margin: 0 auto 18px;
+      background: var(--brand); color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 12px 24px rgba(15, 23, 42, 0.16);
+    }
+    .emblem.success { background: var(--green); box-shadow: 0 12px 24px rgba(5, 150, 105, 0.22); }
+
+    .inst-h2 { font-size: 20.5px; font-weight: 680; letter-spacing: -0.025em; margin-bottom: 7px; }
+    .inst-p { font-size: 13.5px; color: var(--ink-2); margin-bottom: 20px; }
+
+    .inst-summary-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 7px 14px; border-radius: 999px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      font-size: 12.5px; font-weight: 550; color: var(--ink-2);
+      margin-bottom: 18px; max-width: 100%;
+    }
+
+    .inst-field-box { text-align: left; margin-bottom: 14px; display: flex; flex-direction: column; gap: 12px; }
+
+    .field label { display: block; font-size: 12.5px; font-weight: 550; color: var(--ink-2); margin-bottom: 6px; }
+    input[type="text"], input[type="password"], select {
+      width: 100%; padding: 10px 13px;
+      border: 1px solid var(--border-strong); border-radius: 10px;
+      font-size: 13.5px; font-family: inherit; color: var(--ink);
+      background: var(--surface); outline: none; transition: all 0.15s;
+    }
+    input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12); }
+
+    .path-row { display: flex; align-items: center; gap: 8px; }
+    .path-row input { flex: 1; min-width: 0; }
+
+    .update-diff-box {
+      text-align: left; background: var(--surface-2);
+      border: 1px solid var(--border); border-radius: 13px;
+      padding: 13px 15px; margin-bottom: 14px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .diff-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+    .diff-row label { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; color: var(--ink); font-weight: 550; }
+    .diff-ver {
+      font-family: var(--mono); font-size: 11.5px;
+      color: var(--accent); background: var(--accent-soft);
+      padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+    }
+    .preserve-note {
+      font-size: 12px; color: var(--green);
+      display: flex; align-items: center; gap: 6px;
+      padding-top: 6px; border-top: 1px solid var(--border);
+    }
+
+    .prog-track { width: 100%; height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin: 22px 0 12px; }
+    .prog-fill { height: 100%; width: 0%; background: var(--brand); border-radius: 999px; transition: width 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+    .log-box {
+      text-align: left; background: #0f172a; color: #cbd5e1;
+      font-family: var(--mono); font-size: 11px;
+      padding: 12px 14px; border-radius: 10px; margin-top: 14px;
+      max-height: 130px; overflow-y: auto; white-space: pre-wrap;
+    }
+
+    /* Modals */
+    .mask {
+      position: fixed; inset: 0;
+      background: rgba(15, 23, 42, 0.36);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      z-index: 100; display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .mask.open { display: flex; }
+
+    .modal {
+      width: 100%; max-width: 460px;
+      background: var(--surface); border-radius: 20px;
+      box-shadow: var(--shadow-lg); border: 1px solid var(--border); overflow: hidden;
+    }
+    .modal.wide { max-width: 760px; }
+    .modal-head {
+      padding: 18px 22px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 15px; font-weight: 650;
+    }
+    .modal-body { padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+    .modal-foot {
+      padding: 14px 22px; background: var(--surface-2); border-top: 1px solid var(--border);
+      display: flex; justify-content: flex-end; gap: 8px;
+    }
+
+    /* Orca Simulated Workspace */
+    .orca-app { display: grid; grid-template-columns: 200px 1fr; height: 400px; background: #09090b; color: #f4f4f5; font-size: 13px; }
+    .orca-nav {
+      background: #111113; border-right: 1px solid rgba(255,255,255,0.07);
+      padding: 16px 12px; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .orca-label { font-size: 11px; color: #71717a; padding: 0 8px; margin-bottom: 8px; font-weight: 600; }
+    .orca-item {
+      padding: 8px 10px; border-radius: 8px; color: #a1a1aa;
+      display: flex; align-items: center; justify-content: space-between; cursor: pointer; margin-bottom: 2px;
+    }
+    .orca-item.active { background: #27272a; color: #fff; font-weight: 550; }
+    .orca-chat { padding: 22px; display: flex; flex-direction: column; justify-content: space-between; }
+    .bubble {
+      background: #18181b; border: 1px solid rgba(255,255,255,0.07);
+      padding: 14px 16px; border-radius: 14px; color: #e4e4e7; line-height: 1.65; max-width: 88%;
+    }
+    .prompt-bar {
+      background: #18181b; border: 1px solid rgba(255,255,255,0.1); border-radius: 12px;
+      padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; color: #71717a;
+    }
+
+    .hidden { display: none !important; }
+
+    .toast {
+      position: fixed; top: 76px; left: 50%; transform: translateX(-50%) translateY(-6px);
+      background: var(--brand); color: #fff; padding: 8px 16px; border-radius: 999px;
+      font-size: 12.5px; font-weight: 550; opacity: 0; pointer-events: none;
+      transition: all 0.2s; z-index: 200; box-shadow: var(--shadow-md);
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+
+<!-- TOP NAVIGATION: 3 CLEAR VIEWS (NO DUPLICATE MODES) -->
+<header class="header">
+  <div class="header-inner">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+      </div>
+      <span>OrcaBox</span>
+    </div>
+
+    <div class="seg">
+      <button id="navOnline" class="seg-btn active" onclick="switchView('online')">外网打包</button>
+      <button id="navOffline" class="seg-btn" onclick="switchView('offline')">内网安装</button>
+      <button id="navAdmin" class="seg-btn" onclick="switchView('admin')">管理员配置</button>
+    </div>
+  </div>
+</header>
+
+<!-- ==================== VIEW 1: ONLINE USER PACKER (CLEAN & SIMPLE) ==================== -->
+<main id="onlineView" class="canvas">
+  <div class="hero">
+    <h1>选择 AI 助手并下载离线包</h1>
+    <p>实时同步 Orca 支持列表；一键下载离线安装包或更新包，带入内网直接安装升级。</p>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title">选择 AI 助手</div>
+        <div class="card-sub">支持单选或多选，默认集成 Orca 图形界面</div>
+      </div>
+      <button id="syncOrcaBtn" class="sync-btn" onclick="syncFromOrcaSite()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        <span id="syncOrcaLabel">同步 Orca 官网</span>
+      </button>
+    </div>
+
+    <div id="catalogToolbar" class="catalog-toolbar hidden">
+      <div class="search-wrap">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="agentSearch" class="search-input" placeholder="搜索 Orca 支持的任意助手（如 Pi、Codex、DeepSeek、Kimi、Qwen…）" oninput="renderAgents()" />
+      </div>
+      <div class="seg">
+        <button id="filterGuiBtn" class="seg-btn active" onclick="setAgentFilter('gui')">图形 Chat</button>
+        <button id="filterAllBtn" class="seg-btn" onclick="setAgentFilter('all')">全部</button>
+      </div>
+    </div>
+
+    <div id="agentGrid" class="agent-grid"></div>
+
+    <div class="expand-catalog-row">
+      <span id="catalogSyncMeta">已同步 Orca 官网目录（共 26 个可用助手）</span>
+      <button id="toggleMoreAgentsBtn" class="btn-link" onclick="toggleShowAllAgents()">查看全部助手 ▾</button>
+    </div>
+
+    <div class="orca-note">
+      <div class="orca-note-left">
+        <div class="orca-dot">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 9h6v6H9z"/></svg>
+        </div>
+        <span>内置 <strong>Orca 图形工作台</strong>，自动适配以上所有 CLI 助手</span>
+      </div>
+      <span class="mini-tag gui">默认包含</span>
+    </div>
+
+    <!-- Optional Personal Extensions for Online User -->
+    <div class="extra-ext-box">
+      <div class="extra-ext-head">
+        <span id="userOnlineExtraTitle">我的自定义技能 / MCP（选填）</span>
+        <button type="button" class="btn btn-sm" style="padding:4px 10px; font-size:12px;" onclick="openExtModal('online-user')">+ 添加</button>
+      </div>
+      <div id="userOnlineExtraChips" class="extra-ext-chips hidden"></div>
+    </div>
+  </section>
+
+  <div class="dock">
+    <div>
+      <div class="dock-text" id="onlineDockMain">已选：Claude Code、Pi</div>
+      <div class="dock-meta" id="onlineDockMeta">Windows 电脑 · 完整离线安装包</div>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <button class="btn btn-sm" onclick="openModal('packOptModal')">打包选项</button>
+      <button class="btn btn-primary" onclick="startBuildZip()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        生成离线安装包
+      </button>
+    </div>
+  </div>
+</main>
+
+<!-- ==================== VIEW 2: OFFLINE INSTALL / UPDATE (PURE USER VIEW) ==================== -->
+<main id="offlineView" class="offline-stage hidden">
+  <div class="inst-window">
+    <div class="inst-chrome">
+      <div class="traffic"><span></span><span></span><span></span></div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <button id="simFreshBtn" class="btn-link" style="font-size:11.5px; padding:2px 6px; color:var(--ink);" onclick="setOfflineMode('fresh')">首次安装</button>
+        <span style="color:var(--border-strong);">|</span>
+        <button id="simUpdateBtn" class="btn-link btn-link-muted" style="font-size:11.5px; padding:2px 6px;" onclick="setOfflineMode('update')">已安装 · 更新模式</button>
+      </div>
+    </div>
+
+    <!-- STATE 1: READY -->
+    <div id="instReady" class="inst-body">
+      <div class="emblem">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+      </div>
+      <h2 class="inst-h2" id="instTitle">安装您的 AI 助手</h2>
+      <p class="inst-p" id="instSubtitle">无需联网，一键完成 Orca 图形界面与内置配置部署</p>
+
+      <div class="inst-summary-pill" id="instSummaryPill">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.4"><polyline points="20 6 9 17 4 12"/></svg>
+        <span>Claude Code / Pi · 已内置标准技能与 MCP</span>
+      </div>
+
+      <!-- Fresh Install Key Input -->
+      <div id="freshKeyBox" class="inst-field-box">
+        <div class="field">
+          <label>API 密钥</label>
+          <input type="password" id="offlineKey" value="" spellcheck="false" placeholder="请输入您的 API Key" />
+        </div>
+      </div>
+
+      <!-- Smart Update Mode -->
+      <div id="updateDiffBox" class="update-diff-box hidden">
+        <div class="diff-row">
+          <label><input type="checkbox" id="updAppChk" checked /> 更新 Orca 与 AI 助手本体</label>
+          <span class="diff-ver">v1.4.320 → v1.4.324</span>
+        </div>
+        <div class="diff-row">
+          <label><input type="checkbox" id="updExtChk" checked /> 更新内置技能包与 MCP</label>
+          <span class="diff-ver" id="updExtBadge">已同步最新内置</span>
+        </div>
+        <div class="preserve-note">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12"/></svg>
+          <span>自动保留原有 API 密钥与个人自定义扩展，支持回滚</span>
+        </div>
+      </div>
+
+      <!-- Optional User Personal Extensions in Intranet -->
+      <div class="extra-ext-box" style="margin-top:0; margin-bottom:18px;">
+        <div class="extra-ext-head">
+          <span id="offlineExtraLabel">我的自定义技能 / MCP（选填）</span>
+          <button type="button" class="btn btn-sm" style="padding:4px 10px; font-size:12px;" onclick="openExtModal('offline-user')">+ 添加</button>
+        </div>
+        <div id="offlineExtraChips" class="extra-ext-chips hidden"></div>
+      </div>
+
+      <button id="instPrimaryBtn" class="btn btn-primary btn-lg" style="width:100%;" onclick="runOfflineInstall()">
+        一键开始安装
+      </button>
+
+      <div style="margin-top:15px; display:flex; justify-content:flex-end;">
+        <button id="instPathBtn" class="btn-link btn-link-muted" onclick="document.getElementById('pathDrawer').classList.toggle('hidden')">安装位置 ▾</button>
+      </div>
+      <div id="pathDrawer" class="hidden" style="margin-top:8px; text-align:left;">
+        <div class="path-row">
+          <input type="text" id="instPathInput" value="D:\OrcaBox" spellcheck="false" readonly style="cursor:pointer; background:var(--surface-2);" onclick="pickDirToInput('instPathInput', 'hiddenInstDirPicker', 'D:\\')" />
+          <button type="button" class="btn btn-sm" onclick="pickDirToInput('instPathInput', 'hiddenInstDirPicker', 'D:\\')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            浏览
+          </button>
+        </div>
+        <input type="file" id="hiddenInstDirPicker" webkitdirectory directory class="hidden" onchange="handleFallbackDir(event, 'instPathInput', 'D:\\')" />
+      </div>
+    </div>
+
+    <!-- STATE 2: RUNNING -->
+    <div id="instRunning" class="inst-body hidden">
+      <div class="emblem">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+      </div>
+      <h2 class="inst-h2" id="instRunHeading">正在自动安装…</h2>
+      <p class="inst-p" id="instStatusText" style="margin-bottom:4px;">正在准备 Orca 图形界面</p>
+
+      <div class="prog-track"><div class="prog-fill" id="instProgFill"></div></div>
+      <div style="font-size:12px; color:var(--ink-3);" id="instProgPct">0%</div>
+
+      <div style="margin-top:20px;">
+        <button class="btn-link btn-link-muted" onclick="document.getElementById('instTechLog').classList.toggle('hidden')">查看技术日志 ▾</button>
+        <div id="instTechLog" class="log-box hidden"></div>
+      </div>
+    </div>
+
+    <!-- STATE 3: DONE -->
+    <div id="instDone" class="inst-body hidden">
+      <div class="emblem success">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <h2 class="inst-h2" id="instDoneTitle">已准备就绪</h2>
+      <p class="inst-p" id="instDoneDesc">AI 助手、内置技能与 MCP 已全部自动接入 Orca，现在可直接打开使用。</p>
+
+      <button class="btn btn-primary btn-lg" style="width:100%;" onclick="openOrcaMock()">
+        打开 Orca 工作台
+      </button>
+
+      <div style="margin-top:14px;">
+        <button class="btn-link btn-link-muted" onclick="resetOffline()">重新安装</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ==================== VIEW 3: UNIFIED ADMIN CONFIG (NETWORK-AGNOSTIC) ==================== -->
+<main id="adminView" class="canvas hidden">
+  <div class="hero">
+    <h1>内置包配置与分发</h1>
+    <p>统一管理应用内置的技能包、MCP 与默认服务地址，持久化保存；固化生成分发版应用后，使用者无需关心内置配置。</p>
+  </div>
+
+  <!-- Persistent Presets -->
+  <div class="preset-bar">
+    <div class="preset-chips" id="presetChips"></div>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <span class="saved-indicator"><span class="saved-dot"></span>已持久化</span>
+      <button class="btn-link" onclick="openModal('presetModal')">+ 存为新方案</button>
+      <button class="btn-link btn-link-muted" onclick="exportPresetJson()">导出配置</button>
+    </div>
+  </div>
+
+  <!-- Unified Built-in Skills & MCP List -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title">内置技能包与 MCP</div>
+        <div class="card-sub">按当前所在网络环境自由添加（本地目录、内网服务地址或外网包名均可）</div>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <div class="seg">
+          <button id="adminTabSkill" class="seg-btn active" onclick="switchAdminExtTab('skill')">内置技能 (<span id="cntSkill">0</span>)</button>
+          <button id="adminTabMcp" class="seg-btn" onclick="switchAdminExtTab('mcp')">内置 MCP (<span id="cntMcp">0</span>)</button>
+        </div>
+        <button class="btn btn-sm" onclick="openExtModal('admin')">+ 添加内置</button>
+      </div>
+    </div>
+
+    <div id="adminSkillList" class="clean-list"></div>
+    <div id="adminMcpList" class="clean-list hidden"></div>
+  </section>
+
+  <!-- Unified Default Endpoint -->
+  <section class="card">
+    <div class="card-head" style="margin-bottom:14px;">
+      <div>
+        <div class="card-title">默认服务配置</div>
+        <div class="card-sub">固化到分发版应用中，部署时自动写入对应 Agent 配置</div>
+      </div>
+    </div>
+    <div class="field">
+      <label>默认模型服务地址</label>
+      <input type="text" id="adminGateway" value="https://ai.company.local/v1" spellcheck="false" oninput="data.gateway=this.value; persistState();" />
+    </div>
+  </section>
+
+  <div class="dock">
+    <div>
+      <div class="dock-text" id="adminDockMain">标准内置方案 · 2 项技能 · 2 项 MCP</div>
+      <div class="dock-meta">固化生成单文件分发版应用，使用者无需关心内置配置</div>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <button class="btn btn-sm" style="color:#dc2626; border-color:transparent;" onclick="resetAllStorage()">重置默认</button>
+      <button class="btn btn-primary" onclick="exportDistributedApp()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        生成分发版应用
+      </button>
+    </div>
+  </div>
+</main>
+
+<!-- ==================== MODALS ==================== -->
+
+<!-- Unified Add Skill / MCP Modal -->
+<div class="mask" id="extModal">
+  <div class="modal">
+    <div class="modal-head">
+      <span id="extModalTitle">添加技能包或 MCP</span>
+      <button class="btn-link" onclick="closeModal('extModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="seg" style="align-self:flex-start;">
+        <button id="mTabSkill" class="seg-btn active" onclick="setModalExtKind('skill')">技能包 (Skill)</button>
+        <button id="mTabMcp" class="seg-btn" onclick="setModalExtKind('mcp')">连接工具 (MCP)</button>
+      </div>
+
+      <div class="field">
+        <label>名称</label>
+        <input type="text" id="mExtName" placeholder="例如：文档规范审查助手" />
+      </div>
+
+      <div class="field">
+        <label>来源方式</label>
+        <select id="mExtSourceType" onchange="updateModalSourceUi()">
+          <option value="local">本地或内网共享目录</option>
+          <option value="http">服务地址（HTTP / SSE）</option>
+          <option value="pkg">在线链接或包名（Git / npm）</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label id="mExtTargetLabel">目录路径</label>
+        <div class="path-row">
+          <input type="text" id="mExtTarget" spellcheck="false" placeholder="点击右侧“浏览”选择目录" />
+          <button type="button" id="mExtBrowseBtn" class="btn btn-sm" onclick="pickDirToInput('mExtTarget', 'hiddenExtDirPicker', '\\\\share\\')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            浏览
+          </button>
+        </div>
+        <input type="file" id="hiddenExtDirPicker" webkitdirectory directory class="hidden" onchange="handleFallbackDir(event, 'mExtTarget', '\\\\share\\')" />
+      </div>
+
+      <div id="mExtDescField" class="field">
+        <label>简短说明（选填）</label>
+        <input type="text" id="mExtDesc" placeholder="一句话说明用途" />
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-sm" onclick="closeModal('extModal')">取消</button>
+      <button id="mExtConfirmBtn" class="btn btn-primary btn-sm" onclick="confirmExtModal()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Online Pack Options Modal -->
+<div class="mask" id="packOptModal">
+  <div class="modal">
+    <div class="modal-head">
+      <span>打包选项</span>
+      <button class="btn-link" onclick="closeModal('packOptModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>打包类型</label>
+        <select id="optPackType" onchange="data.packType=this.value; persistState(); renderAll();">
+          <option value="full">完整离线安装包（首次部署，含 Orca 与离线运行时）</option>
+          <option value="update-agents">轻量更新包（仅更新 Orca 与 AI 助手，体积更小）</option>
+          <option value="update-ext">扩展更新包（仅更新技能包与 MCP）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>目标电脑系统</label>
+        <select id="optOs" onchange="data.os=this.value; persistState(); renderAll();">
+          <option value="Windows 电脑">Windows 电脑 (x64)</option>
+          <option value="Mac 电脑">Mac 电脑 (Apple Silicon)</option>
+          <option value="Linux 工作站">Linux 工作站 (x64)</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-primary btn-sm" onclick="closeModal('packOptModal'); showToast('选项已保存')">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- Save As New Preset Modal -->
+<div class="mask" id="presetModal">
+  <div class="modal">
+    <div class="modal-head">
+      <span>保存为新方案</span>
+      <button class="btn-link" onclick="closeModal('presetModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>方案名称</label>
+        <input type="text" id="newPresetName" placeholder="例如：内网研发内置方案" />
+      </div>
+      <p style="font-size:12.5px; color:var(--ink-2);">当前勾选的内置技能与 MCP 将被持久化保存，可随时切换或生成对应环境的分发应用。</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-sm" onclick="closeModal('presetModal')">取消</button>
+      <button class="btn btn-primary btn-sm" onclick="saveNewPreset()">保存方案</button>
+    </div>
+  </div>
+</div>
+
+<!-- Distributed App Output Modal -->
+<div class="mask" id="distResultModal">
+  <div class="modal">
+    <div class="inst-body" style="padding:30px 26px;">
+      <div class="emblem success">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <h2 class="inst-h2">分发版应用已生成</h2>
+      <p class="inst-p" id="distResultDesc" style="margin-bottom:20px;"></p>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button class="btn btn-primary btn-lg" onclick="closeModal('distResultModal'); showToast('已打开分发文件所在目录');">
+          打开输出目录
+        </button>
+        <button class="btn btn-sm" onclick="closeModal('distResultModal'); switchView('offline');">
+          进入内网安装向导
+        </button>
+        <button class="btn-link btn-link-muted" onclick="closeModal('distResultModal')">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Build Zip Progress Modal -->
+<div class="mask" id="zipModal">
+  <div class="modal">
+    <div class="inst-body" style="padding:32px 28px;">
+      <div class="emblem" id="zipEmblem">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      </div>
+      <h2 class="inst-h2" id="zipTitle">正在生成离线安装包…</h2>
+      <p class="inst-p" id="zipDesc" style="margin-bottom:0;">正在下载 Orca 与所选助手</p>
+      <div class="prog-track"><div class="prog-fill" id="zipBar"></div></div>
+      <div id="zipActions" class="hidden" style="margin-top:24px; display:flex; flex-direction:column; gap:8px;">
+        <button class="btn btn-primary btn-lg" onclick="closeModal('zipModal'); showToast('已打开安装包所在目录');">
+          打开安装包所在目录
+        </button>
+        <button class="btn btn-sm" onclick="closeModal('zipModal'); switchView('offline');">
+          进入内网安装向导
+        </button>
+        <button class="btn-link btn-link-muted" onclick="closeModal('zipModal')">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Simulated Orca Desktop -->
+<div class="mask" id="orcaModal">
+  <div class="modal wide">
+    <div class="modal-head" style="background:#09090b; color:#fff; border-bottom-color:rgba(255,255,255,0.08);">
+      <span style="display:flex; align-items:center; gap:8px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 9h6v6H9z"/></svg>
+        Orca 工作台
+      </span>
+      <button class="btn-link" style="color:#a1a1aa;" onclick="closeModal('orcaModal')">✕</button>
+    </div>
+    <div class="orca-app">
+      <div class="orca-nav">
+        <div>
+          <div class="orca-label">已安装助手</div>
+          <div id="orcaSideAgents"></div>
+        </div>
+        <div style="padding:10px; border-radius:10px; background:rgba(255,255,255,0.04); font-size:11.5px; color:#a1a1aa;">
+          <div style="color:#e4e4e7; font-weight:600; margin-bottom:3px;" id="orcaPresetFoot">标准内置方案</div>
+          <div>内置与个人扩展已后台就绪</div>
+        </div>
+      </div>
+      <div class="orca-chat">
+        <div>
+          <div style="font-size:12px; color:#71717a; margin-bottom:12px;">
+            当前助手：<span id="orcaCurrentAgent" style="color:#fff; font-weight:600;">Claude Code</span>
+          </div>
+          <div class="bubble">
+            你好，所有 AI 助手、技能包与 MCP 工具已准备就绪，直接输入你的需求即可开始。<br/><br/>
+            <span style="color:#a1a1aa;">例如：「帮我整理这份会议纪要并生成周报」或「查一下内网文档里的审批流程」</span>
+          </div>
+        </div>
+        <div class="prompt-bar">
+          <span>输入你的需求…</span>
+          <span style="background:#27272a; color:#fff; padding:4px 10px; border-radius:7px; font-size:12px;">发送</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const STORAGE_KEY = 'orcabox_demo_state_v5';
+
+  const ORCA_CATALOG_SNAPSHOT = [
+    { id: 'claude-code', name: 'Claude Code', vendor: 'Anthropic', code: 'CL', featured: true, guiChat: true, desc: '深度集成 Orca 图形对话，文档分析与复杂任务能力极强', bg: '#fef3c7', fg: '#b45309' },
+    { id: 'codex', name: 'Codex', vendor: 'OpenAI', code: 'CX', featured: true, guiChat: true, desc: 'OpenAI 官方助手，深度图形集成，处理文件与数据高效稳定', bg: '#f1f5f9', fg: '#0f172a' },
+    { id: 'pi', name: 'Pi', vendor: 'pi.dev', code: 'PI', featured: true, guiChat: true, desc: '极简高人气开源 Agent，原生支持 Orca 图形对话与扩展生态', bg: '#ede9fe', fg: '#6d28d9' },
+    { id: 'opencode', name: 'OpenCode', vendor: 'OpenCode', code: 'OC', featured: true, guiChat: true, desc: '支持 OpenCode 2 与图形对话，非常适合接入公司内网自建模型', bg: '#dcfce7', fg: '#047857' },
+    { id: 'antigravity', name: 'Antigravity', vendor: 'Google', code: 'AG', featured: true, guiChat: true, desc: 'Google 新一代 CLI 助手，深度支持 Orca 图形对话与多账号切换', bg: '#dbeafe', fg: '#1d4ed8' },
+    { id: 'deepseek-harness', name: 'DeepSeek Harness', vendor: 'DeepSeek', code: 'DS', featured: true, guiChat: true, desc: 'DeepSeek 官方原生图形对话助手，内网国产大模型首选', bg: '#e0f2fe', fg: '#0369a1' },
+    { id: 'kimi', name: 'Kimi', vendor: 'Moonshot', code: 'KM', featured: false, guiChat: true, desc: '月之暗面 Kimi Code CLI，支持 Orca 原生图形对话与长文档', bg: '#f3e8ff', fg: '#7e22ce' },
+    { id: 'qwen-code', name: 'Qwen Code', vendor: 'Qwen', code: 'QW', featured: false, guiChat: true, desc: '通义千问开源助手，支持 Orca 图形对话与权限分级', bg: '#e0e7ff', fg: '#4338ca' },
+    { id: 'cursor-cli', name: 'Cursor CLI', vendor: 'Cursor', code: 'CU', featured: false, guiChat: true, desc: 'Cursor 命令行引擎，支持 Orca 图形界面与进度跟踪', bg: '#f1f5f9', fg: '#334155' },
+    { id: 'grok', name: 'Grok', vendor: 'xAI', code: 'GK', featured: false, guiChat: true, desc: 'xAI 官方助手，支持自动配置与 Orca 图形对话', bg: '#f4f4f5', fg: '#18181b' },
+    { id: 'copilot', name: 'GitHub Copilot CLI', vendor: 'GitHub', code: 'CP', featured: false, guiChat: true, desc: 'GitHub 官方 Copilot 命令行助手，支持图形对话模式', bg: '#e2e8f0', fg: '#0f172a' },
+    { id: 'omp', name: 'OMP', vendor: 'omp.sh', code: 'OM', featured: false, guiChat: true, desc: '支持 Orca 图形对话、Hooks 与后台协作任务展示', bg: '#fae8ff', fg: '#a21caf' },
+    { id: 'muse-code', name: 'Muse Code', vendor: 'Meta', code: 'MC', featured: false, guiChat: true, desc: 'Meta 官方助手，深度支持 Orca Chat UI 与会话历史', bg: '#dbeafe', fg: '#1e40af' },
+    { id: 'droid', name: 'Droid (Factory)', vendor: 'Factory', code: 'DR', featured: false, guiChat: true, desc: 'Factory Droid CLI，支持 Orca 图形对话与 Hooks', bg: '#ffedd5', fg: '#c2410c' },
+    { id: 'minimax-code', name: 'MiniMax Code', vendor: 'MiniMax', code: 'MM', featured: false, guiChat: true, desc: 'MiniMax 官方 CLI，支持 Orca 图形对话与自定义模型接入', bg: '#fce7f3', fg: '#be185d' },
+    { id: 'goose', name: 'Goose', vendor: 'Block', code: 'GS', featured: false, guiChat: true, desc: 'Block 开源本地 Agent，支持图形对话与自有模型密钥', bg: '#ecfdf5', fg: '#047857' },
+    { id: 'hermes', name: 'Hermes', vendor: 'Nous', code: 'HM', featured: false, guiChat: true, desc: 'Nous Research 开源 Agent，支持 Orca 图形对话', bg: '#fef9c3', fg: '#a16207' },
+    { id: 'kiro', name: 'Kiro', vendor: 'AWS/Kiro', code: 'KR', featured: false, guiChat: true, desc: '支持规格驱动开发与 Orca 图形对话', bg: '#ede9fe', fg: '#5b21b6' },
+    { id: 'kilocode', name: 'Kilocode', vendor: 'Kilo', code: 'KC', featured: false, guiChat: true, desc: '支持多模型切换与 Orca 图形对话', bg: '#f1f5f9', fg: '#334155' },
+    { id: 'auggie', name: 'Auggie', vendor: 'Augment', code: 'AU', featured: false, guiChat: true, desc: 'Augment Code CLI，支持 Orca 图形对话', bg: '#e0f2fe', fg: '#0284c7' },
+    { id: 'qoder', name: 'Qoder CLI', vendor: 'Qoder', code: 'QD', featured: false, guiChat: false, desc: '含 Qoder CLI 中文版，支持自动配置与会话恢复', bg: '#ecfeff', fg: '#0e7490' },
+    { id: 'codebuddy', name: 'CodeBuddy', vendor: 'Tencent', code: 'CB', featured: false, guiChat: false, desc: '腾讯 CodeBuddy CLI，支持 Hooks 与历史会话', bg: '#dbeafe', fg: '#1d4ed8' },
+    { id: 'trae', name: 'Trae', vendor: 'Trae', code: 'TR', featured: false, guiChat: false, desc: 'Trae CN CLI，Orca 自动检测并配置', bg: '#dcfce7', fg: '#15803d' },
+    { id: 'zcode', name: 'ZCode', vendor: 'Z.ai', code: 'ZC', featured: false, guiChat: false, desc: '智谱 ZCode CLI，深度支持状态与恢复', bg: '#e0e7ff', fg: '#3730a3' },
+    { id: 'openclaw', name: 'OpenClaw', vendor: 'OpenClaw', code: 'OW', featured: false, guiChat: false, desc: '开源生态 Agent，支持 Orca 自动配置', bg: '#fef2f2', fg: '#b91c1c' },
+    { id: 'cline', name: 'Cline CLI', vendor: 'Cline', code: 'CN', featured: false, guiChat: false, desc: 'Cline 命令行版本，支持 Orca 一键拉起', bg: '#f5f3ff', fg: '#6d28d9' }
+  ];
+
+  const DEFAULT_DATA = {
+    os: 'Windows 电脑',
+    packType: 'full',
+    gateway: 'https://ai.company.local/v1',
+    lastSyncedAt: '刚刚从 orca.dev 同步',
+    selectedAgentIds: ['claude-code', 'pi'],
+    activePresetId: 'intranet-std',
+    agents: ORCA_CATALOG_SNAPSHOT,
+    presets: [
+      { id: 'intranet-std', name: '内网标准内置方案', skillIds: ['s-doc', 's-spec'], mcpIds: ['m-files', 'm-wiki'] },
+      { id: 'clean-base', name: '纯净基础方案（无内置）', skillIds: [], mcpIds: [] }
+    ],
+    builtinSkills: [
+      { id: 's-doc', name: '文档总结与周报助手', target: '\\\\intranet\\share\\skills\\weekly-doc', desc: '按团队模板整理会议纪要与周报', custom: false },
+      { id: 's-spec', name: '内部流程与规范指南', target: '\\\\intranet\\share\\skills\\corp-spec', desc: '自动引用内部审批与文档规范', custom: false }
+    ],
+    builtinMcps: [
+      { id: 'm-files', name: '本地文件夹读写', target: 'offline-filesystem', desc: '安全访问指定本地目录协助整理文件', custom: false },
+      { id: 'm-wiki', name: '内网知识库 MCP', target: 'https://wiki.intranet.local/mcp', desc: '直连内网知识库与制度文档检索', custom: false }
+    ],
+    onlineUserExtras: [],
+    offlineUserExtras: []
+  };
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return JSON.parse(JSON.stringify(DEFAULT_DATA));
+  }
+
+  let data = loadState();
+  let currentView = 'online'; // 'online' | 'offline' | 'admin'
+  let showAllAgents = false;
+  let agentFilter = 'gui';
+  let adminExtTab = 'skill';
+  let offlineMode = 'fresh'; // 'fresh' | 'update'
+  let extModalCtx = 'admin'; // 'admin' | 'online-user' | 'offline-user'
+  let extModalKind = 'skill';
+
+  function persistState() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) {}
+  }
+
+  function getActivePreset() {
+    return data.presets.find(p => p.id === data.activePresetId) || data.presets[0];
+  }
+
+  function switchView(v) {
+    currentView = v;
+    ['online', 'offline', 'admin'].forEach(k => {
+      document.getElementById(k + 'View').classList.toggle('hidden', k !== v);
+      document.getElementById('nav' + k.charAt(0).toUpperCase() + k.slice(1)).classList.toggle('active', k === v);
+    });
+    if (v === 'offline') resetOffline();
+    renderAll();
+  }
+
+  // Dynamic sync from Orca official markdown
+  async function syncFromOrcaSite() {
+    const btn = document.getElementById('syncOrcaBtn');
+    const lbl = document.getElementById('syncOrcaLabel');
+    btn.classList.add('spinning');
+    lbl.textContent = '同步中…';
+
+    let liveParsed = null;
+    try {
+      const resp = await fetch('https://orca.dev/docs/agents/supported.md', { mode: 'cors' });
+      if (resp.ok) liveParsed = parseOrcaMd(await resp.text());
+    } catch (e) {}
+
+    setTimeout(() => {
+      btn.classList.remove('spinning');
+      lbl.textContent = '同步 Orca 官网';
+      const now = new Date();
+      const t = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+      data.agents = (liveParsed && liveParsed.length) ? liveParsed : JSON.parse(JSON.stringify(ORCA_CATALOG_SNAPSHOT));
+      data.lastSyncedAt = `已同步 Orca 官网 (${t})`;
+      persistState();
+      renderAll();
+      showToast(`已同步 Orca 官网目录（共 ${data.agents.length} 个助手）`);
+    }, 520);
+  }
+
+  function parseOrcaMd(md) {
+    const deprecated = ['gemini', 'gemini cli'];
+    const map = new Map(ORCA_CATALOG_SNAPSHOT.map(a => [a.name.toLowerCase(), a]));
+    const out = [];
+    for (const line of md.split('\n')) {
+      if (!line.startsWith('|') || line.includes('---') || line.toLowerCase().includes('| agent')) continue;
+      const cols = line.split('|').map(c => c.trim()).filter(Boolean);
+      if (cols.length < 2) continue;
+      const name = cols[0], notes = cols[1];
+      if (deprecated.includes(name.toLowerCase())) continue;
+      const known = map.get(name.toLowerCase());
+      if (known) out.push({ ...known, guiChat: /structured chat|chat ui/i.test(notes) || known.guiChat });
+      else out.push({
+        id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        name, vendor: 'Orca', code: name.replace(/[^A-Za-z0-9]/g, '').slice(0,2).toUpperCase() || 'AI',
+        featured: false, guiChat: /structured chat|chat ui/i.test(notes),
+        desc: notes.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').slice(0, 60),
+        bg: '#f1f5f9', fg: '#334155'
+      });
+    }
+    return out;
+  }
+
+  function toggleShowAllAgents() {
+    showAllAgents = !showAllAgents;
+    document.getElementById('catalogToolbar').classList.toggle('hidden', !showAllAgents);
+    if (!showAllAgents) document.getElementById('agentSearch').value = '';
+    renderAgents();
+  }
+
+  function setAgentFilter(f) {
+    agentFilter = f;
+    document.getElementById('filterGuiBtn').classList.toggle('active', f === 'gui');
+    document.getElementById('filterAllBtn').classList.toggle('active', f === 'all');
+    renderAgents();
+  }
+
+  function toggleAgent(id) {
+    if (data.selectedAgentIds.includes(id)) {
+      if (data.selectedAgentIds.length === 1) { showToast('至少保留一个 AI 助手'); return; }
+      data.selectedAgentIds = data.selectedAgentIds.filter(x => x !== id);
+    } else {
+      data.selectedAgentIds.push(id);
+    }
+    persistState();
+    renderAll();
+  }
+
+  function renderAgents() {
+    const q = (document.getElementById('agentSearch').value || '').trim().toLowerCase();
+    let list = data.agents;
+    if (!showAllAgents) {
+      list = list.filter(a => a.featured || data.selectedAgentIds.includes(a.id));
+    } else {
+      if (agentFilter === 'gui') list = list.filter(a => a.guiChat);
+      if (q) list = list.filter(a => a.name.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q));
+    }
+
+    document.getElementById('agentGrid').innerHTML = list.length ? list.map(a => {
+      const sel = data.selectedAgentIds.includes(a.id);
+      return `
+        <div class="agent-card ${sel ? 'selected' : ''}" onclick="toggleAgent('${a.id}')">
+          <div class="agent-left">
+            <div class="agent-mark" style="background:${a.bg}; color:${a.fg};">${a.code}</div>
+            <div>
+              <div class="agent-name">
+                ${a.name}
+                ${a.guiChat ? '<span class="mini-tag gui">图形对话</span>' : '<span class="mini-tag">终端适配</span>'}
+              </div>
+              <div class="agent-desc">${a.desc}</div>
+            </div>
+          </div>
+          <div class="radio-check">
+            ${sel ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
+          </div>
+        </div>
+      `;
+    }).join('') : `<div style="grid-column:1/-1; text-align:center; padding:22px; color:var(--ink-3); font-size:13px;">没有匹配的助手</div>`;
+
+    document.getElementById('catalogSyncMeta').textContent = `${data.lastSyncedAt} · 共 ${data.agents.length} 个 Orca 支持助手`;
+    document.getElementById('toggleMoreAgentsBtn').textContent = showAllAgents ? '收起，仅看热门 ▴' : `查看全部 ${data.agents.length} 个助手 ▾`;
+  }
+
+  function renderChips(containerId, titleId, defaultTitle, items, removeFnName) {
+    const wrap = document.getElementById(containerId);
+    const lbl = document.getElementById(titleId);
+    if (!items.length) {
+      wrap.classList.add('hidden');
+      wrap.innerHTML = '';
+      lbl.textContent = defaultTitle;
+      return;
+    }
+    lbl.textContent = `已添加 ${items.length} 项个人自定义扩展`;
+    wrap.classList.remove('hidden');
+    wrap.innerHTML = items.map(it => `
+      <span class="ext-chip">
+        <span class="ext-chip-kind">${it.kind === 'skill' ? 'Skill' : 'MCP'}</span>
+        <span>${it.name}</span>
+        <button type="button" onclick="${removeFnName}('${it.id}')">×</button>
+      </span>
+    `).join('');
+  }
+
+  function renderAll() {
+    const preset = getActivePreset();
+    renderAgents();
+
+    // Online user dock & extras
+    const selNames = data.agents.filter(a => data.selectedAgentIds.includes(a.id)).map(a => a.name);
+    const extNote = data.onlineUserExtras.length ? ` · +${data.onlineUserExtras.length} 项个人扩展` : '';
+    document.getElementById('onlineDockMain').textContent = `已选：${selNames.join('、')}${extNote}`;
+    const packMap = { full: '完整离线安装包', 'update-agents': '轻量更新包（仅助手与 Orca）', 'update-ext': '扩展更新包（仅技能与 MCP）' };
+    document.getElementById('onlineDockMeta').textContent = `${data.os} · ${packMap[data.packType || 'full']}`;
+    renderChips('userOnlineExtraChips', 'userOnlineExtraTitle', '我的自定义技能 / MCP（选填）', data.onlineUserExtras, 'removeOnlineUserExtra');
+
+    // Offline user pill & extras
+    const shortSel = selNames.length > 2 ? `${selNames.slice(0,2).join(' / ')} 等 ${selNames.length} 个` : selNames.join(' / ');
+    const builtinCount = preset.skillIds.length + preset.mcpIds.length;
+    document.getElementById('instSummaryPill').innerHTML = `
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.4"><polyline points="20 6 9 17 4 12"/></svg>
+      <span>${shortSel}${builtinCount ? ` · 已内置「${preset.name}」` : ' · 纯净版'}</span>
+    `;
+    document.getElementById('updExtBadge').textContent = builtinCount ? `${preset.skillIds.length} 技能 / ${preset.mcpIds.length} MCP` : '无内置变更';
+    renderChips('offlineExtraChips', 'offlineExtraLabel', '我的自定义技能 / MCP（选填）', data.offlineUserExtras, 'removeOfflineUserExtra');
+
+    // Admin view (network-agnostic)
+    document.getElementById('presetChips').innerHTML = data.presets.map(p => `
+      <button class="preset-chip ${p.id === preset.id ? 'active' : ''}" onclick="selectPreset('${p.id}')">${p.name}</button>
+    `).join('');
+    document.getElementById('cntSkill').textContent = preset.skillIds.length;
+    document.getElementById('cntMcp').textContent = preset.mcpIds.length;
+    document.getElementById('adminGateway').value = data.gateway;
+    document.getElementById('adminDockMain').textContent = `${preset.name} · ${preset.skillIds.length} 项内置技能 · ${preset.mcpIds.length} 项内置 MCP`;
+
+    document.getElementById('adminSkillList').innerHTML = data.builtinSkills.map(s => {
+      const checked = preset.skillIds.includes(s.id);
+      return `
+        <div class="clean-row">
+          <div class="row-info">
+            <div class="row-name">${s.name} ${s.custom ? '<span class="mini-tag">自定义</span>' : ''}</div>
+            <div class="row-desc">${s.desc} · <span style="font-family:var(--mono); font-size:11.5px;">${s.target}</span></div>
+          </div>
+          <div class="row-actions">
+            <button class="icon-btn" title="删除" onclick="deleteBuiltin('skill','${s.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+            <label class="switch"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleBuiltin('skill','${s.id}')" /><span class="slider"></span></label>
+          </div>
+        </div>
+      `;
+    }).join('') || `<div style="padding:18px 0; text-align:center; color:var(--ink-3); font-size:13px;">暂无内置技能，点击右上角「+ 添加内置」</div>`;
+
+    document.getElementById('adminMcpList').innerHTML = data.builtinMcps.map(m => {
+      const checked = preset.mcpIds.includes(m.id);
+      return `
+        <div class="clean-row">
+          <div class="row-info">
+            <div class="row-name">${m.name} ${m.custom ? '<span class="mini-tag">自定义</span>' : ''}</div>
+            <div class="row-desc">${m.desc} · <span style="font-family:var(--mono); font-size:11.5px;">${m.target}</span></div>
+          </div>
+          <div class="row-actions">
+            <button class="icon-btn" title="删除" onclick="deleteBuiltin('mcp','${m.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+            <label class="switch"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleBuiltin('mcp','${m.id}')" /><span class="slider"></span></label>
+          </div>
+        </div>
+      `;
+    }).join('') || `<div style="padding:18px 0; text-align:center; color:var(--ink-3); font-size:13px;">暂无内置 MCP，点击右上角「+ 添加内置」</div>`;
+
+    document.getElementById('optOs').value = data.os;
+    document.getElementById('optPackType').value = data.packType || 'full';
+  }
+
+  // Admin actions
+  function selectPreset(id) { data.activePresetId = id; persistState(); renderAll(); showToast(`已切换方案：${getActivePreset().name}`); }
+  function switchAdminExtTab(t) {
+    adminExtTab = t;
+    document.getElementById('adminTabSkill').classList.toggle('active', t === 'skill');
+    document.getElementById('adminTabMcp').classList.toggle('active', t === 'mcp');
+    document.getElementById('adminSkillList').classList.toggle('hidden', t !== 'skill');
+    document.getElementById('adminMcpList').classList.toggle('hidden', t !== 'mcp');
+  }
+  function toggleBuiltin(kind, id) {
+    const p = getActivePreset();
+    const arr = kind === 'skill' ? p.skillIds : p.mcpIds;
+    const i = arr.indexOf(id);
+    if (i >= 0) arr.splice(i, 1); else arr.push(id);
+    persistState(); renderAll();
+  }
+  function deleteBuiltin(kind, id) {
+    if (kind === 'skill') {
+      data.builtinSkills = data.builtinSkills.filter(x => x.id !== id);
+      data.presets.forEach(p => p.skillIds = p.skillIds.filter(x => x !== id));
+    } else {
+      data.builtinMcps = data.builtinMcps.filter(x => x.id !== id);
+      data.presets.forEach(p => p.mcpIds = p.mcpIds.filter(x => x !== id));
+    }
+    persistState(); renderAll(); showToast('已移除内置项');
+  }
+  function saveNewPreset() {
+    const name = document.getElementById('newPresetName').value.trim();
+    if (!name) { showToast('请输入方案名称'); return; }
+    const cur = getActivePreset();
+    const id = 'p-' + Date.now();
+    data.presets.push({ id, name, skillIds: [...cur.skillIds], mcpIds: [...cur.mcpIds] });
+    data.activePresetId = id;
+    document.getElementById('newPresetName').value = '';
+    persistState(); closeModal('presetModal'); renderAll(); showToast(`已保存方案「${name}」`);
+  }
+  function exportPresetJson() {
+    const p = getActivePreset();
+    const payload = {
+      presetName: p.name, gateway: data.gateway,
+      skills: data.builtinSkills.filter(s => p.skillIds.includes(s.id)),
+      mcps: data.builtinMcps.filter(m => p.mcpIds.includes(m.id))
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = `${p.name}.json`; a.click();
+    URL.revokeObjectURL(url);
+    showToast('已导出方案配置文件');
+  }
+  function exportDistributedApp() {
+    const p = getActivePreset();
+    document.getElementById('distResultDesc').innerHTML =
+      `已将「${p.name}」（<strong>${p.skillIds.length} 项内置技能 / ${p.mcpIds.length} 项内置 MCP</strong>）固化生成单文件分发应用 <strong>OrcaBox-${p.name}.exe</strong>，直接分发给当前环境使用者即可，无需关心内置配置。`;
+    openModal('distResultModal');
+  }
+
+  // Unified Add Modal (works for Admin Built-ins, Online User Extras, Offline User Extras)
+  function openExtModal(ctx) {
+    extModalCtx = ctx;
+    const titles = { admin: '添加内置技能包 / MCP', 'online-user': '添加我的自定义技能 / MCP', 'offline-user': '添加我的自定义技能 / MCP' };
+    document.getElementById('extModalTitle').textContent = titles[ctx];
+    document.getElementById('mExtConfirmBtn').textContent = ctx === 'admin' ? '保存为内置项' : '添加到个人列表';
+    document.getElementById('mExtName').value = '';
+    document.getElementById('mExtTarget').value = '';
+    document.getElementById('mExtDesc').value = '';
+    document.getElementById('mExtDescField').classList.toggle('hidden', ctx !== 'admin');
+    setModalExtKind(ctx === 'admin' ? adminExtTab : 'skill');
+    openModal('extModal');
+  }
+
+  function setModalExtKind(k) {
+    extModalKind = k;
+    document.getElementById('mTabSkill').classList.toggle('active', k === 'skill');
+    document.getElementById('mTabMcp').classList.toggle('active', k === 'mcp');
+    document.getElementById('mExtName').placeholder = k === 'skill' ? '例如：合同审查技能包' : '例如：内网 OA 审批 MCP';
+    document.getElementById('mExtSourceType').value = k === 'mcp' ? 'http' : 'local';
+    updateModalSourceUi();
+  }
+
+  function updateModalSourceUi() {
+    const t = document.getElementById('mExtSourceType').value;
+    document.getElementById('mExtBrowseBtn').classList.toggle('hidden', t !== 'local');
+    document.getElementById('mExtTargetLabel').textContent = t === 'local' ? '目录路径' : t === 'http' ? '服务地址 (HTTP / SSE)' : '在线链接或包名';
+    document.getElementById('mExtTarget').placeholder = t === 'local' ? '点击右侧“浏览”选择本地或共享目录' : t === 'http' ? '例如：https://mcp.intranet.local/sse' : '例如：@org/mcp-server 或 Git 链接';
+  }
+
+  function confirmExtModal() {
+    const name = document.getElementById('mExtName').value.trim();
+    if (!name) { showToast('请输入名称'); return; }
+    const target = document.getElementById('mExtTarget').value.trim() || '本地目录';
+    const desc = document.getElementById('mExtDesc').value.trim() || '内置扩展能力';
+    const id = 'x-' + Date.now();
+
+    if (extModalCtx === 'admin') {
+      const p = getActivePreset();
+      if (extModalKind === 'skill') { data.builtinSkills.unshift({ id, name, target, desc, custom: true }); p.skillIds.push(id); }
+      else { data.builtinMcps.unshift({ id, name, target, desc, custom: true }); p.mcpIds.push(id); }
+      showToast(`已保存内置项「${name}」`);
+    } else if (extModalCtx === 'online-user') {
+      data.onlineUserExtras.push({ id, kind: extModalKind, name, target });
+      showToast(`已添加个人扩展「${name}」`);
+    } else {
+      data.offlineUserExtras.push({ id, kind: extModalKind, name, target });
+      showToast(`已添加个人扩展「${name}」`);
+    }
+    persistState(); closeModal('extModal'); renderAll();
+  }
+
+  function removeOnlineUserExtra(id) { data.onlineUserExtras = data.onlineUserExtras.filter(x => x.id !== id); persistState(); renderAll(); }
+  function removeOfflineUserExtra(id) { data.offlineUserExtras = data.offlineUserExtras.filter(x => x.id !== id); persistState(); renderAll(); }
+
+  // Native Folder Picker
+  async function pickDirToInput(inputId, fallbackId, prefix) {
+    if (window.showDirectoryPicker) {
+      try {
+        const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        document.getElementById(inputId).value = `${prefix}${handle.name}`;
+        showToast(`已选择目录：${handle.name}`);
+        return;
+      } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    document.getElementById(fallbackId).click();
+  }
+  function handleFallbackDir(ev, inputId, prefix) {
+    const f = ev.target.files; if (!f || !f.length) return;
+    const folder = (f[0].webkitRelativePath || '').split('/')[0] || 'Selected';
+    document.getElementById(inputId).value = `${prefix}${folder}`;
+    showToast(`已选择目录：${folder}`);
+  }
+
+  // Online Build Zip
+  function startBuildZip() {
+    openModal('zipModal');
+    const isUpd = data.packType !== 'full';
+    document.getElementById('zipTitle').textContent = isUpd ? '正在生成离线更新包…' : '正在生成离线安装包…';
+    document.getElementById('zipDesc').textContent = '正在拉取 Orca 与所选 AI 助手最新离线包';
+    document.getElementById('zipBar').style.width = '14%';
+    document.getElementById('zipActions').classList.add('hidden');
+    document.getElementById('zipEmblem').classList.remove('success');
+
+    const steps = [
+      { v: 50, t: isUpd ? '正在打包增量更新文件…' : '正在封装离线运行环境与扩展…' },
+      { v: 85, t: '正在生成完整性校验清单…' },
+      { v: 100, t: isUpd ? '已生成 OrcaBox-增量更新包.zip，带入内网即可一键升级。' : '已生成 OrcaBox-离线安装包.zip，带入内网解压即可运行。' }
+    ];
+    steps.forEach((s, i) => {
+      setTimeout(() => {
+        document.getElementById('zipBar').style.width = s.v + '%';
+        document.getElementById('zipDesc').textContent = s.t;
+        if (i === steps.length - 1) {
+          document.getElementById('zipTitle').textContent = isUpd ? '离线更新包已就绪' : '离线安装包已就绪';
+          document.getElementById('zipEmblem').classList.add('success');
+          document.getElementById('zipActions').classList.remove('hidden');
+        }
+      }, (i + 1) * 460);
+    });
+  }
+
+  // Offline Install & Smart Update
+  function setOfflineMode(m) {
+    offlineMode = m;
+    const isUpd = m === 'update';
+    document.getElementById('simFreshBtn').style.color = isUpd ? 'var(--ink-3)' : 'var(--ink)';
+    document.getElementById('simUpdateBtn').style.color = isUpd ? 'var(--accent)' : 'var(--ink-3)';
+    document.getElementById('instTitle').textContent = isUpd ? '检测到已安装版本，可一键更新' : '安装您的 AI 助手';
+    document.getElementById('instSubtitle').textContent = isUpd
+      ? `已定位到 ${document.getElementById('instPathInput').value}，增量覆盖升级`
+      : '无需联网，一键完成 Orca 图形界面与内置配置部署';
+    document.getElementById('freshKeyBox').classList.toggle('hidden', isUpd);
+    document.getElementById('updateDiffBox').classList.toggle('hidden', !isUpd);
+    document.getElementById('instPrimaryBtn').textContent = isUpd ? '一键更新' : '一键开始安装';
+    document.getElementById('instPathBtn').textContent = isUpd ? '目标目录 ▾' : '安装位置 ▾';
+  }
+
+  function resetOffline() {
+    document.getElementById('instReady').classList.remove('hidden');
+    document.getElementById('instRunning').classList.add('hidden');
+    document.getElementById('instDone').classList.add('hidden');
+    setOfflineMode(offlineMode);
+  }
+
+  function runOfflineInstall() {
+    const isUpd = offlineMode === 'update';
+    const updApp = !isUpd || document.getElementById('updAppChk').checked;
+    const updExt = !isUpd || document.getElementById('updExtChk').checked;
+    if (isUpd && !updApp && !updExt) { showToast('请至少勾选一项更新内容'); return; }
+
+    const p = getActivePreset();
+    const names = data.agents.filter(a => data.selectedAgentIds.includes(a.id)).map(a => a.name);
+    const totalS = p.skillIds.length + data.onlineUserExtras.filter(x=>x.kind==='skill').length + data.offlineUserExtras.filter(x=>x.kind==='skill').length;
+    const totalM = p.mcpIds.length + data.onlineUserExtras.filter(x=>x.kind==='mcp').length + data.offlineUserExtras.filter(x=>x.kind==='mcp').length;
+
+    document.getElementById('instReady').classList.add('hidden');
+    document.getElementById('instRunning').classList.remove('hidden');
+    document.getElementById('instRunHeading').textContent = isUpd ? '正在增量更新…' : '正在自动安装…';
+
+    const fill = document.getElementById('instProgFill'), pct = document.getElementById('instProgPct');
+    const txt = document.getElementById('instStatusText'), log = document.getElementById('instTechLog');
+    fill.style.width = '10%'; pct.textContent = '10%';
+    log.textContent = isUpd
+      ? `[update] 创建旧版本快照 → ${document.getElementById('instPathInput').value}\\backups\\20261229\\\n`
+      : `[init] 目标目录：${document.getElementById('instPathInput').value}\n`;
+
+    const steps = isUpd ? [
+      { v: 36, m: '正在保留原有 API 密钥与个人扩展…', l: '[preserve] 保留原有 API Key、网关及个人 Skill/MCP ... OK' },
+      { v: 68, m: updApp ? '正在升级 Orca 与 AI 助手本体…' : '按选择跳过本体升级…', l: updApp ? `[upgrade] 替换 Orca 与 ${names.join(', ')} 新版文件 ... OK` : '[upgrade] 跳过本体更新' },
+      { v: 92, m: updExt ? '正在同步内置技能与 MCP…' : '保留现有扩展…', l: updExt ? `[sync] 同步 ${totalS} Skills + ${totalM} MCPs ... OK` : '[sync] 跳过扩展同步' },
+      { v: 100, m: '更新完成', l: '[done] 升级自检通过。' }
+    ] : [
+      { v: 36, m: '正在安装 Orca 图形工作台…', l: '[orca] 部署 Orca Desktop 与便携运行时 ... OK' },
+      { v: 68, m: '正在安装所选 AI 助手…', l: `[agent] 离线部署 ${names.join(', ')} 并配置网关 ${data.gateway} ... OK` },
+      { v: 92, m: '正在接入内置及个人技能与 MCP…', l: `[ext] 自动合并部署 ${totalS} Skills + ${totalM} MCPs 并绑定 Orca ... OK` },
+      { v: 100, m: '全部完成', l: '[done] 自检通过，准备启动 Orca。' }
+    ];
+
+    steps.forEach((s, i) => {
+      setTimeout(() => {
+        fill.style.width = s.v + '%'; pct.textContent = s.v + '%'; txt.textContent = s.m;
+        log.textContent += s.l + '\n';
+        if (i === steps.length - 1) {
+          setTimeout(() => {
+            document.getElementById('instRunning').classList.add('hidden');
+            document.getElementById('instDone').classList.remove('hidden');
+            document.getElementById('instDoneTitle').textContent = isUpd ? '更新完成' : '已准备就绪';
+            document.getElementById('instDoneDesc').textContent = isUpd
+              ? '已完成增量升级，原有的密钥与个人配置均已完整保留。'
+              : 'AI 助手、内置技能与 MCP 已全部自动接入 Orca，现在可直接打开使用。';
+          }, 340);
+        }
+      }, (i + 1) * 480);
+    });
+  }
+
+  function openOrcaMock() {
+    const p = getActivePreset();
+    const list = data.agents.filter(a => data.selectedAgentIds.includes(a.id));
+    document.getElementById('orcaPresetFoot').textContent = p.name;
+    document.getElementById('orcaCurrentAgent').textContent = list[0]?.name || 'Claude Code';
+    document.getElementById('orcaSideAgents').innerHTML = list.map((a, idx) => `
+      <div class="orca-item ${idx === 0 ? 'active' : ''}" onclick="document.querySelectorAll('.orca-item').forEach(x=>x.classList.remove('active')); this.classList.add('active'); document.getElementById('orcaCurrentAgent').textContent='${a.name}';">
+        <span>${a.name}</span>
+        <span style="width:6px; height:6px; border-radius:50%; background:#10b981;"></span>
+      </div>
+    `).join('');
+    openModal('orcaModal');
+  }
+
+  function resetAllStorage() {
+    localStorage.removeItem(STORAGE_KEY);
+    data = JSON.parse(JSON.stringify(DEFAULT_DATA));
+    renderAll();
+    showToast('已恢复初始默认配置');
+  }
+
+  function openModal(id) { document.getElementById(id).classList.add('open'); }
+  function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2300);
+  }
+  document.querySelectorAll('.mask').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); }));
+
+  renderAll();
+</script>
+</body>
+</html>

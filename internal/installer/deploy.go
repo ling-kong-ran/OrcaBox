@@ -1,0 +1,359 @@
+package installer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"orcabox/internal/bridge"
+	"orcabox/internal/localfs"
+	"orcabox/internal/schema"
+)
+
+func reporter(p schema.Progress) schema.Progress {
+	if p == nil {
+		return func(int, string, string) {}
+	}
+	return p
+}
+
+// Install accepts either a full bundle or a delta for an existing installation.
+// The isolated path exercises the very same extraction, merge, launcher and
+// snapshot logic, without starting programs or changing user configuration.
+func Install(ctx context.Context, req schema.InstallRequest, progress schema.Progress) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	progress = reporter(progress)
+	progress(2, "正在检查离线包", "")
+	dir, err := cleanDir(req.InstallDir)
+	if err != nil {
+		return err
+	}
+	req.InstallDir = dir
+	req.Gateway = strings.TrimSpace(req.Gateway)
+	if err = ValidateService(req.Gateway, req.APIKey); err != nil {
+		return err
+	}
+	b, err := openBundle(req.ZipPath)
+	if err != nil {
+		return err
+	}
+	defer b.Close()
+	if (req.BackupOrcaData || req.CloseOrca) && !req.UpgradeOrca {
+		return errors.New("仅在升级本机 Orca 时可以选择退出或额外备份")
+	}
+	var current *schema.RegisteredOrca
+	if req.UseInstalledOrca || req.UpgradeOrca {
+		if req.Isolated {
+			return errors.New("隔离安装不支持更新本机 Orca")
+		}
+		current, err = RegisteredOrca(dir, b.manifest.Orca)
+		if err != nil {
+			return err
+		}
+		if current == nil {
+			return errors.New("未找到原有 Orca，请重新检查离线包")
+		}
+		if req.UpgradeOrca && !current.UpgradeAvailable {
+			return errors.New("未检测到可升级的本机 Orca，请重新选择离线包")
+		}
+		if req.UpgradeOrca && current.Running && !req.CloseOrca {
+			return errOrcaRunning
+		}
+	}
+	lock, err := acquire(dir)
+	if err != nil {
+		return fmt.Errorf("无法使用这个安装目录：%w", err)
+	}
+	defer lock.Close()
+	old, err := readState(dir, dir)
+	if err != nil {
+		return err
+	}
+	if old == nil {
+		if b.manifest.PackType != "full" && !(current != nil && b.manifest.PackType == "update-agents") {
+			return errors.New("请先使用完整离线包安装，再使用更新包")
+		}
+		if err = requireEmpty(dir); err != nil {
+			return err
+		}
+	} else if old.Isolated != req.Isolated {
+		return errors.New("不能混用测试目录和正式安装目录")
+	}
+	if !req.Isolated && old != nil {
+		if _, _, err = serviceValues(old, req.Gateway, req.APIKey); err != nil {
+			return err
+		}
+	}
+	skipSetup := current != nil && !req.UpgradeOrca
+	if required := b.stagingSize(skipSetup); required > 0 {
+		if free, err := availableBytes(dir); err == nil && free < required {
+			return fmt.Errorf("组件所在磁盘空间不足，至少需要 %.1f MiB，当前可用 %.1f MiB", float64(required)/(1<<20), float64(free)/(1<<20))
+		}
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(dir, ".orcabox-prepare-")
+	if err != nil {
+		return err
+	}
+	defer discardStage(dir, stage)
+	if err = b.extract(ctx, stage, skipSetup, progress); err != nil {
+		return err
+	}
+	progress(56, "正在合并团队与个人扩展", "")
+	d := plan(stage, req, b.manifest, old)
+	d.closeOrca = req.CloseOrca
+	if current != nil {
+		d.state.ReusedOrcaVersion = current.Version
+	}
+	if err = d.addLocal(ctx, req.Builtins, false); err != nil {
+		return err
+	}
+	if err = d.addLocal(ctx, req.Extras, true); err != nil {
+		return err
+	}
+	if err = d.checkFiles(); err != nil {
+		return err
+	}
+	progress(61, "正在配置助手与工作台", "")
+	if err = prepareService(&d.state, old, req.APIKey); err != nil {
+		return err
+	}
+	// An extension-only update must not reapply a service configuration
+	// the user has since adjusted in Orca's own settings.
+	if old != nil && req.Gateway == "" && req.APIKey == "" && len(b.manifest.Agents) == 0 {
+		d.state.GatewaySync = old.GatewaySync
+	}
+	published := false
+	defer func() {
+		if !published {
+			discardUnpublished(&d.state, old)
+		}
+	}()
+	if err = writeLaunchers(stage, &d.state); err != nil {
+		return fmt.Errorf("创建助手启动程序失败：%w", err)
+	}
+	if err = bridge.WritePlugin(stage, &d.state); err != nil {
+		return fmt.Errorf("保存工作台插件失败：%w", err)
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if err = prepareDesktop(ctx, d, old); err != nil {
+		return err
+	}
+	if current != nil && d.state.ReusedOrcaVersion != current.Version {
+		return errors.New("本机 Orca 在准备期间发生变化，请重新检查后再试")
+	}
+	if req.UpgradeOrca {
+		if err := prepareRegisteredUpgrade(ctx, d, progress); err != nil {
+			return err
+		}
+	}
+	if old != nil {
+		progress(67, "正在准备组件更新", "保留已有配置，只切换包内的组件")
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	// Cancellation is accepted up to publication. Once we start renaming,
+	// always finish or restore the transaction before returning.
+	if d.upgrade == nil {
+		progress(71, "正在安装助手和扩展", "")
+	}
+	if err = d.publish(); err != nil {
+		return err
+	}
+	published = true
+	if err = integrate(&d.state, old, req, progress); err != nil {
+		return err
+	}
+	progress(99, "已完成离线部署", "")
+	return nil
+}
+
+func discardStage(dir, stage string) {
+	// Preserve staged files if recovery itself failed. An interrupted rename
+	// can then be reversed on the next invocation under the same file lock.
+	if _, err := os.Lstat(filepath.Join(dir, journalName)); errors.Is(err, fs.ErrNotExist) {
+		os.RemoveAll(stage)
+	}
+}
+
+func integrate(s, old *schema.State, req schema.InstallRequest, progress schema.Progress) error {
+	if s.Isolated {
+		return nil
+	}
+	s.Warnings = nil
+	if s.ReusedOrcaVersion != "" {
+		progress(76, "正在配置本机工作台", "本机 Orca "+s.ReusedOrcaVersion)
+	}
+	key, err := bridge.ReadServiceKey(s)
+	if err != nil {
+		key = ""
+		s.Warnings = append(s.Warnings, "无法读取本机密钥，请重新配置")
+	}
+	installing := req.InstallDir != "" // rollback keeps current desktop preferences
+	if installing && (req.PreferChat == nil || *req.PreferChat) {
+		progress(77, "正在设置图形聊天", "")
+		if err := bridge.ConfigureChatDefault(); err != nil {
+			s.Warnings = append(s.Warnings, "无法安全修改 Orca 聊天偏好，已保留原设置。可在工作台的「智能体」设置中选择「聊天」")
+		} else {
+			s.ChatDefaultConfigured = true
+		}
+	}
+	progress(78, "正在接入本机技能", "")
+	if home, err := os.UserHomeDir(); err == nil {
+		s.Warnings = append(s.Warnings, bridge.SyncSkills(home, s, old)...)
+	} else if len(s.Skills) > 0 {
+		s.Warnings = append(s.Warnings, "找不到用户目录，暂时无法共享技能")
+	}
+	if len(s.Agents) > 0 {
+		if err := bridge.AddPath(s.InstallDir); err != nil {
+			s.Warnings = append(s.Warnings, "未能自动设置助手命令路径，请从安装器打开工作台")
+		}
+	}
+	if installing && (req.InstallOrcaTools == nil || *req.InstallOrcaTools) {
+		cli, err := selectDesktop(s, desktopCLI)
+		if err != nil {
+			s.Warnings = append(s.Warnings, "找不到 Orca CLI，未能配置内置技能")
+		} else {
+			s.Warnings = append(s.Warnings, bridge.InstallOrcaTools(context.Background(), cli, s, progress)...)
+		}
+	}
+	if len(s.MCPs) > 0 || old != nil && len(old.MCPs) > 0 {
+		progress(84, "正在连接工作台扩展", "")
+		cli, err := selectDesktop(s, desktopCLI)
+		if err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			err = bridge.Register(ctx, cli, s, key)
+			cancel()
+		}
+		if err != nil {
+			s.Warnings = append(s.Warnings, err.Error())
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	s.Warnings = append(s.Warnings, bridge.Verify(ctx, s, func(line string) { progress(92, "正在检查助手和扩展", line) })...)
+	if installing && s.GatewaySync == gatewayPending {
+		progress(95, "正在同步 Orca 智能体设置", "")
+		syncRunningOrca(s)
+		switch s.GatewaySync {
+		case gatewaySynced:
+			progress(96, "已同步到本机 Orca", "网关设置已写入智能体启动环境，新建会话时使用")
+		case gatewayPending:
+			progress(96, "已保存服务配置", "从安装器打开 Orca 时将自动同步智能体启动设置")
+		case gatewayFailed:
+			progress(96, "已保存服务配置", "未能完成 Orca 设置同步，请从安装器重新打开 Orca 后重试")
+		}
+	}
+	for _, w := range s.Warnings {
+		progress(98, "请留意以下安装提示", w)
+	}
+	if err := localfs.AtomicJSON(filepath.Join(s.InstallDir, stateName), s); err != nil {
+		return errors.New("组件已部署，保存最终检查记录失败，请检查安装目录权限")
+	}
+	return nil
+}
+
+func Rollback(ctx context.Context, dir string, isolated bool, progress schema.Progress) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	progress = reporter(progress)
+	progress(5, "正在查找最近备份", "")
+	dir, err := cleanDir(dir)
+	if err != nil {
+		return err
+	}
+	if _, err = os.Stat(dir); err != nil {
+		return errors.New("找不到原安装目录")
+	}
+	lock, err := acquire(dir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	current, err := readState(dir, dir)
+	if err != nil {
+		return err
+	}
+	if current == nil || !current.CanRollback {
+		return errors.New("此安装没有可用的备份")
+	}
+	if current.Isolated != isolated {
+		return errors.New("不能混用测试目录和正式安装目录")
+	}
+	rel, snap, err := findSnapshot(dir, current)
+	if err != nil {
+		return err
+	}
+	saved := filepath.Join(dir, filepath.FromSlash(rel))
+	old, err := readState(saved, dir)
+	if err != nil || old == nil || old.Isolated != isolated {
+		return errors.New("备份中的安装记录无效，已取消回滚")
+	}
+	stage, err := os.MkdirTemp(dir, ".orcabox-prepare-")
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			discardStage(dir, stage)
+		}
+	}()
+	t := transaction{snapshot: snap, Stage: filepath.Base(stage), Backup: rel, Rollback: true}
+	if err = t.validate(); err != nil {
+		return err
+	}
+	if err = refreshDesktop(old, slices.ContainsFunc(t.Changes, func(c change) bool { return c.Path == "orca" })); err != nil {
+		return err
+	}
+	// Preserve personal settings independently of the component versions.
+	old.OrcaBackupDir, old.OrcaUpgradedFrom = current.OrcaBackupDir, current.OrcaUpgradedFrom
+	old.ChatDefaultConfigured = current.ChatDefaultConfigured
+	if err = t.retainService(dir, old, current); err != nil {
+		return err
+	}
+	progress(34, "正在检查备份文件", "")
+	for _, move := range t.moves() {
+		name, err := localPath(dir, move.from)
+		if err == nil {
+			_, err = os.Lstat(name)
+		}
+		if err != nil {
+			return errors.New("备份或已安装的组件不完整，已取消回滚")
+		}
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	progress(60, "正在恢复原有组件", "")
+	if err = t.apply(dir, old); err != nil {
+		return err
+	}
+	committed = true
+	// Keep the reverted files for manual recovery, including personal items
+	// added between updates. The restored state points to its own predecessor.
+	if err = os.Rename(stage, filepath.Join(saved, "reverted")); err != nil {
+		progress(73, "已恢复原有版本", "撤回的文件仍保留在 "+stage)
+	}
+	// External desktop updates and personal settings are independent of
+	// component rollback. Never reapply an upgrade or reconfigure skills here.
+	if err = integrate(old, current, schema.InstallRequest{}, progress); err != nil {
+		return err
+	}
+	progress(99, "已恢复原有版本", "")
+	return nil
+}

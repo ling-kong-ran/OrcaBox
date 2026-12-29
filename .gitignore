@@ -1,0 +1,17 @@
+/.work/
+/dist/
+/packages/
+/coverage.out
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.p12
+.orcabox-state.json
+/.idea/
+/.vscode/
+*.test
+*.log
+.DS_Store

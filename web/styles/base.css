@@ -1,0 +1,103 @@
+*, *::before, *::after { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(1200px 600px at 50% -100px, #fff, var(--bg) 65%);
+}
+body:has(dialog[open]) { overflow: hidden }
+h1, h2, p { margin: 0 }
+h1 { font-size: 25px; letter-spacing: -.03em }
+h2 { font-size: 15px; letter-spacing: -.015em }
+svg, img { display: block; flex: none }
+button, input, select, textarea { font: inherit; color: inherit }
+button, summary { cursor: pointer }
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px 13px; border: 1px solid var(--edge); border-radius: 9px;
+  background: var(--paper); font-size: 13px; font-weight: 550;
+  transition: background-color .16s, box-shadow .16s, border-color .16s, color .16s;
+}
+button:hover { background-color: var(--tint); border-color: #0f172a40 }
+button:disabled { opacity: .55; cursor: default }
+button:focus-visible, summary:focus-visible { outline: 3px solid #818cf8; outline-offset: 2px }
+.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600 }
+.primary:hover { background: #333337 }
+.danger { color: var(--red) }
+.danger.primary { color: #fff; background: var(--red); border-color: var(--red) }
+.small { font-size: 12.5px; border-radius: 8px; padding: 5px 11px }
+.large { padding: 12px; width: 100%; border-radius: 11px; font-size: 14.5px }
+.link, .icon { background: transparent; border: none; font-size: 12.5px; padding: 4px; color: var(--sub) }
+.link:hover { background: transparent; color: var(--accent) }
+.icon { color: var(--muted); border-radius: 7px; padding: 6px }
+.icon.danger:hover { background: #fef2f2; color: var(--red) }
+.muted { font-size: 12.5px; color: var(--muted); font-weight: 400 }
+.seg, .actions, .line, .path, .check { display: flex; gap: 8px; align-items: center }
+.actions, .line { flex-wrap: wrap }
+.line { justify-content: space-between }
+.seg { display: inline-flex; gap: 2px; padding: 3px; background: #0f172a0c; border-radius: 30px }
+.seg button {
+  border: none; background: transparent; color: var(--sub); padding: 5px 14px;
+  border-radius: 24px; white-space: nowrap;
+}
+.seg button:hover { color: var(--ink) }
+.seg button[aria-pressed=true] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px #0f172a14 }
+.tag {
+  flex: none; display: inline-flex; align-items: center; gap: 4px;
+  border-radius: 16px; padding: 2px 7px; font-size: 11px; font-weight: 550;
+  background: #f1f5f9; color: var(--sub);
+}
+.gui { color: var(--accent); background: var(--violet) }
+.ok { color: var(--green); background: #ecfdf5 }
+.field { display: grid; gap: 5px; text-align: left; font-size: 12.5px; font-weight: 550; color: var(--sub) }
+.field small { font-size: 12px; font-weight: 400; color: var(--muted) }
+input:not([type=checkbox]), select, textarea {
+  font-weight: 400; font-size: 13.5px;
+  border: 1px solid var(--edge); background: var(--paper); border-radius: 10px;
+  padding: 9px 12px; color: var(--ink); min-width: 0; width: 100%;
+  transition: box-shadow .12s, border-color .12s;
+}
+input:not([type=checkbox]):focus, select:focus, textarea:focus {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px #4f46e51c;
+}
+input::placeholder, textarea::placeholder { color: #7b8597 }
+textarea { resize: vertical }
+input[type=checkbox] { width: 15px; height: 15px; margin: 0; flex: none }
+.check { cursor: pointer; text-align: left; font-size: 13px }
+.path input { flex: 1 }
+.path button { flex: none }
+.field .picker-status { color: var(--sub); line-height: 1.6; overflow-wrap: anywhere }
+.field .picker-status.failed { color: var(--red) }
+details { font-size: 12.5px; color: var(--sub) }
+summary { width: fit-content }
+details[open] summary { margin-bottom: 9px }
+.stack { display: flex; flex-direction: column; gap: 14px }
+.error, .notice {
+  text-align: left; border-radius: 10px; padding: 10px 12px; font-size: 13px;
+  color: var(--red); background: #fef2f2; overflow-wrap: anywhere;
+}
+.notice { background: var(--tint); color: var(--sub) }
+.empty { text-align: center; font-size: 13px; color: var(--muted); padding: 30px 12px; grid-column: 1/-1 }
+.toast {
+  position: fixed; top: 76px; left: 50%; transform: translateX(-50%) translateY(-6px);
+  color: white; background: var(--brand); padding: 9px 18px; border-radius: 14px;
+  font-size: 13px; font-weight: 550; opacity: 0; pointer-events: none;
+  box-shadow: var(--lift); z-index: 10; transition: opacity .2s, transform .2s;
+  overflow-wrap: anywhere; max-width: min(92%, 510px); width: max-content;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) }
+dialog {
+  border: none; background: var(--paper); color: inherit; box-shadow: var(--dialog);
+  border-radius: 20px; width: min(460px, 94%); padding: 0; max-height: 92vh;
+  overscroll-behavior: contain;
+}
+dialog::backdrop { background: #0f172a59; backdrop-filter: blur(7px) }
+.dialog-title, .dialog-foot { display: flex; padding: 14px 22px; gap: 8px; align-items: center }
+.dialog-title { border-bottom: 1px solid var(--line); justify-content: space-between }
+.dialog-body { padding: 20px 22px }
+.dialog-foot { background: var(--tint); border-top: 1px solid var(--line); justify-content: flex-end }
+[aria-busy=true] > svg:first-child { animation: spin 1s linear infinite }
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important }
+}
