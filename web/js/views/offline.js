@@ -82,7 +82,7 @@ export function installer(root) {
       ${pathField('installDir', '安装目录', app.detectedState?.installDir || app.defaultInstallDir)}
       <p class="muted">首次安装请选择独立的空文件夹，也可输入要新建的目录。</p>
     </details>
-    <p class="trust" hidden>${icon('lock', 15)}<span>请仅安装可信离线包。将运行包内程序并授权、执行本地工具。</span></p>
+    <p class="trust" hidden>${icon('lock', 15)}<span>请仅安装可信离线包。安装会运行包内程序，按需更新 Orca 设置、用户 PATH 和本地工具授权。</span></p>
     <button class="primary large" disabled>一键开始安装</button>
   </div>`
   const find = selector => $(selector, root)

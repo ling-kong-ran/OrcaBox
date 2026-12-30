@@ -22,6 +22,7 @@ type event struct {
 	Message string `json:"message"`
 	Log     string `json:"logLine"`
 	Output  string `json:"outputPath"`
+	RetryID string `json:"retryId,omitempty"`
 }
 
 type task struct {
@@ -30,10 +31,11 @@ type task struct {
 	mu       sync.Mutex
 	events   []event
 	changed  chan struct{}
+	retry    chan struct{}
 	done     bool
 }
 
-type job func(context.Context, schema.Progress) (string, error)
+type job func(context.Context, schema.Progress, schema.RetryPrompt) (string, error)
 
 type tasks struct {
 	mu     sync.Mutex
@@ -54,6 +56,7 @@ func (q *tasks) activeID() string {
 }
 
 var errBusy = errors.New("另一项任务正在进行，请稍后再试")
+var errRetryExpired = errors.New("这次等待已结束，请查看最新任务状态")
 
 func (q *tasks) start(kind string, run job) (any, error) {
 	if !q.writer.TryLock() {
@@ -95,6 +98,8 @@ func (q *tasks) start(kind string, run job) (any, error) {
 		}()
 		path, err = run(ctx, func(percent int, msg, line string) {
 			t.publish(event{Status: "running", Percent: min(99, max(0, percent)), Message: msg, Log: line})
+		}, func(msg, line string) error {
+			return t.waitForRetry(ctx, msg, line, 30*time.Minute)
 		})
 	}()
 	return map[string]string{"taskId": t.id}, nil
@@ -103,6 +108,10 @@ func (q *tasks) start(kind string, run job) (any, error) {
 func (t *task) publish(e event) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.publishLocked(e)
+}
+
+func (t *task) publishLocked(e event) {
 	if t.done {
 		return
 	}
@@ -125,7 +134,47 @@ func (t *task) publish(e event) {
 	t.events = append(t.events, e)
 	close(t.changed)
 	t.changed = make(chan struct{})
-	t.done = e.Status != "running"
+	t.done = e.Status != "running" && e.Status != "waiting"
+}
+
+// Keep the original job, its locks and its verified files alive. A retry ID
+// only works once, including when another tab replays old progress events.
+func (t *task) waitForRetry(ctx context.Context, message, line string, timeout time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ready := make(chan struct{})
+	t.mu.Lock()
+	t.retry = ready
+	t.publishLocked(event{Status: "waiting", Message: message, Log: line, RetryID: localfs.ID()})
+	t.mu.Unlock()
+	defer func() {
+		t.mu.Lock()
+		t.retry = nil
+		t.mu.Unlock()
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return errors.New("等待继续安装已超时，请重新开始安装")
+	case <-ready:
+		return ctx.Err()
+	}
+}
+
+func (t *task) resume(id string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id == "" || t.done || t.retry == nil || t.events[len(t.events)-1].RetryID != id {
+		return errRetryExpired
+	}
+	close(t.retry)
+	t.retry = nil
+	t.publishLocked(event{Status: "running", Message: "正在重新检查 Orca 运行状态"})
+	return nil
 }
 
 func (q *tasks) find(id string) *task {

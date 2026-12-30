@@ -163,9 +163,9 @@ func newUpgradeFixture(t *testing.T, cached bool) *upgradeFixture {
 			f.calls = append(f.calls, "find")
 			return f.current, nil
 		},
-		running: func(registeredDesktop) (bool, error) {
+		running: func(registeredDesktop) (desktopUse, error) {
 			f.calls = append(f.calls, "running")
-			return f.busy, nil
+			return desktopUse{gui: f.busy, visible: f.busy}, nil
 		},
 		verify: func(current registeredDesktop, dir, name string, pkg *schema.Payload) error {
 			if current != f.current || dir != root || pkg != d.state.Orca {
@@ -232,7 +232,7 @@ func TestPlanRegisteredUpgrade(t *testing.T) {
 			}
 			f.assertUnchanged(t)
 			must(t, f.d.publish())
-			want := []string{"find", "running", "verify staged", "backup", "find", "running", "verify staged", "apply", "find"}
+			want := []string{"find", "verify staged", "running", "backup", "find", "verify staged", "running", "apply", "find"}
 			if !slices.Equal(f.calls, want) || !slices.Equal(progress, []int{64, 68, 70, 71}) {
 				t.Fatalf("unexpected upgrade sequence %v / %v", f.calls, progress)
 			}
@@ -272,7 +272,7 @@ func TestPlanUpgradeRefusesBeforePublication(t *testing.T) {
 			case "busy":
 				f.busy = true
 			case "unknown process state":
-				f.ops.running = func(registeredDesktop) (bool, error) { return false, injected }
+				f.ops.running = func(registeredDesktop) (desktopUse, error) { return desktopUse{}, injected }
 			case "path traversal":
 				f.d.state.Orca.Path = "../other.exe"
 			case "bad setup":
@@ -291,7 +291,7 @@ func TestPlanUpgradeRefusesBeforePublication(t *testing.T) {
 			if err == nil || f.d.upgrade != nil || slices.Contains(f.calls, "apply") || f.d.state.OrcaUpgradedFrom != "" {
 				t.Fatal("unsafe upgrade scheduled")
 			}
-			if (issue == "busy" || issue == "unknown process state") && !errors.Is(err, errOrcaRunning) {
+			if issue == "busy" && !errors.Is(err, errOrcaRunning) || issue == "unknown process state" && !errors.Is(err, errDesktopStatus) {
 				t.Fatal("running desktop was not reported")
 			}
 			if issue == "cancelled after backup" {
@@ -535,4 +535,101 @@ func TestOrcaUpgradeRejectsJunctions(t *testing.T) {
 	if safeUpdateFolders(desktop, install, dirs) {
 		t.Fatal("ignored a redirected backup parent")
 	}
+}
+
+func TestWaitForOrcaIdleReasons(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		use      desktopUse
+		probeErr error
+		consent  bool
+		want     error
+		detail   string
+	}{
+		{"manual exit not confirmed", desktopUse{gui: true, visible: true}, nil, false, errOrcaRunning, ""},
+		{"tray has disappeared", desktopUse{gui: true}, nil, false, errOrcaRunning, "后台"},
+		{"cli only", desktopUse{cli: true}, nil, true, errOrcaRunning, "CLI"},
+		{"other session", desktopUse{other: true}, nil, true, errOrcaRunning, "其他登录会话"},
+		{"both sessions", desktopUse{other: true, gui: true, visible: true}, nil, true, errOrcaRunning, "其他登录会话"},
+		{"unknown", desktopUse{gui: true, visible: true}, windows.ERROR_ACCESS_DENIED, true, errDesktopStatus, "核实"},
+		{"already closed", desktopUse{}, nil, true, nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var quit func() error
+			if tc.consent {
+				quit = func() error { t.Fatal("unexpected close request"); return nil }
+			}
+			probe := func(registeredDesktop) (desktopUse, error) { return tc.use, tc.probeErr }
+			err := waitForOrcaIdle(context.Background(), registeredDesktop{}, probe, 0, quit)
+			if !errors.Is(err, tc.want) || err != nil && !strings.Contains(err.Error(), tc.detail) {
+				t.Fatalf("wrong reason: %v", err)
+			}
+		})
+	}
+}
+
+func TestWaitForOrcaIdleAfterWindowDisappears(t *testing.T) {
+	calls, closes := 0, 0
+	probe := func(registeredDesktop) (desktopUse, error) {
+		calls++
+		switch calls {
+		case 1:
+			return desktopUse{gui: true, visible: true}, nil
+		case 2:
+			return desktopUse{gui: true}, nil // only a background helper
+		case 3:
+			return desktopUse{}, windows.ERROR_ACCESS_DENIED // transient teardown
+		case 4:
+			return desktopUse{cli: true}, nil
+		}
+		return desktopUse{}, nil
+	}
+	err := waitForOrcaIdle(context.Background(), registeredDesktop{}, probe, 3*time.Second, func() error {
+		closes++
+		return nil
+	})
+	if err != nil || calls != 5 || closes != 1 {
+		t.Fatalf("err=%v polls=%d requests=%d", err, calls, closes)
+	}
+}
+
+func TestWaitForOrcaIdleCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	probe := func(registeredDesktop) (desktopUse, error) {
+		calls++
+		if calls == 1 {
+			return desktopUse{gui: true, visible: true}, nil
+		}
+		cancel()
+		return desktopUse{cli: true}, nil
+	}
+	err := waitForOrcaIdle(ctx, registeredDesktop{}, probe, time.Minute, func() error { return nil })
+	if !errors.Is(err, context.Canceled) || calls != 2 {
+		t.Fatalf("cancel = %v, calls=%d", err, calls)
+	}
+	if err := waitRegisteredIdle(ctx, "", ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("preflight did not honor cancellation: %v", err)
+	}
+}
+
+func TestUpgradeRechecksAfterSignatureVerification(t *testing.T) {
+	f := newUpgradeFixture(t, false)
+	// The publication check must observe a reopen during signature verification.
+	f.d.backupOrcaData = false
+	f.d.closeOrca = true
+	verify := f.ops.verify
+	f.ops.verify = func(current registeredDesktop, dir, name string, pkg *schema.Payload) error {
+		if f.d.upgrade != nil {
+			f.busy = true
+		}
+		return verify(current, dir, name, pkg)
+	}
+	f.ops.activity = func(string, bool) (bool, error) { t.Fatal("late check requested another close"); return false, nil }
+	must(t, planUpgrade(context.Background(), f.d, reporter(nil), f.ops))
+	if err := f.d.publish(); !errors.Is(err, errOrcaRunning) || slices.Contains(f.calls, "apply") {
+		t.Fatalf("late reopen: %v (%v)", err, f.calls)
+	}
+	f.assertUnchanged(t)
 }

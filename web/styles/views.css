@@ -85,7 +85,7 @@ header {
 [aria-pressed=true] .round { background: var(--accent); border-color: var(--accent) }
 .catalog-info { margin-top: 12px; gap: 4px }
 .catalog-info button { padding-right: 0 }
-.selector .notice { font-size: 12px; margin-top: 8px }
+.catalog-info .notice { font-size: 12px; padding: 3px 8px }
 .orca, .extras { border: 1px solid var(--line); background: var(--tint); border-radius: 12px; padding: 12px 14px }
 .orca { gap: 9px; color: var(--sub); font-size: 12.5px; margin-top: 10px }
 .orca .tag { margin-left: auto }
@@ -179,6 +179,9 @@ input[role=switch]:checked::before { transform: translateX(16px) }
 .result { padding: 32px 28px; text-align: center; overflow-wrap: anywhere }
 .result > :not(.emblem) { width: 100% }
 .emblem { width: 58px; height: 58px; border-radius: 17px; color: white; background: var(--brand); box-shadow: var(--lift) }
+.emblem.paused { background: #fff3db; color: #9a540b; box-shadow: none }
+.emblem.paused ~ .message { text-wrap: balance }
+#wait-note { margin-bottom: 5px; text-wrap: balance }
 .success { background: var(--green) }
 .stopped { background: var(--sub) }
 .result .message { margin-top: -7px }
@@ -238,6 +241,17 @@ dialog h2 { overflow-wrap: anywhere }
   .orca, .extras { padding-block: 8px }
   .dock { bottom: 12px; padding-block: 10px }
   .intro img { width: 46px; height: 46px; margin-bottom: 9px }
+}
+@media (min-width: 671px) and (max-height: 760px) {
+  #home.canvas { padding-top: 12px }
+  #home.canvas .hero {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 12px; margin-bottom: 12px; text-align: left;
+  }
+  #home.canvas .hero p { margin: 0; text-align: right }
+  #home.canvas .card { padding-block: 12px }
+  .selector .head { margin-bottom: 10px }
+  .agent { padding-block: 7px }
 }
 @media (max-width: 670px) {
   .pending { align-items: stretch; flex-direction: column; gap: 9px }

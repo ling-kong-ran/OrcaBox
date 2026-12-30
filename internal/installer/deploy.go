@@ -27,6 +27,12 @@ func reporter(p schema.Progress) schema.Progress {
 // The isolated path exercises the very same extraction, merge, launcher and
 // snapshot logic, without starting programs or changing user configuration.
 func Install(ctx context.Context, req schema.InstallRequest, progress schema.Progress) error {
+	return InstallWithRetry(ctx, req, progress, nil)
+}
+
+// InstallWithRetry can pause at desktop checks. The same invocation owns the
+// archive, private staging directory and installation lock until completion.
+func InstallWithRetry(ctx context.Context, req schema.InstallRequest, progress schema.Progress, retry schema.RetryPrompt) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -46,6 +52,7 @@ func Install(ctx context.Context, req schema.InstallRequest, progress schema.Pro
 		return err
 	}
 	defer b.Close()
+	pause := upgradePause{prompt: retry, zip: req.ZipPath, source: b.source}
 	if (req.BackupOrcaData || req.CloseOrca) && !req.UpgradeOrca {
 		return errors.New("仅在升级本机 Orca 时可以选择退出或额外备份")
 	}
@@ -64,8 +71,10 @@ func Install(ctx context.Context, req schema.InstallRequest, progress schema.Pro
 		if req.UpgradeOrca && !current.UpgradeAvailable {
 			return errors.New("未检测到可升级的本机 Orca，请重新选择离线包")
 		}
-		if req.UpgradeOrca && current.Running && !req.CloseOrca {
-			return errOrcaRunning
+		if req.UpgradeOrca && !req.CloseOrca {
+			if err := pause.check(ctx, func() error { return waitRegisteredIdle(ctx, dir, current.Version) }); err != nil {
+				return err
+			}
 		}
 	}
 	lock, err := acquire(dir)
@@ -155,7 +164,9 @@ func Install(ctx context.Context, req schema.InstallRequest, progress schema.Pro
 		return errors.New("本机 Orca 在准备期间发生变化，请重新检查后再试")
 	}
 	if req.UpgradeOrca {
-		if err := prepareRegisteredUpgrade(ctx, d, progress); err != nil {
+		if err := pause.prepare(ctx, d, func() error {
+			return prepareRegisteredUpgrade(ctx, d, progress)
+		}); err != nil {
 			return err
 		}
 	}

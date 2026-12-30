@@ -24,9 +24,15 @@ const windows = []
 const heartbeats = []
 let releaseGateway, releaseLaunch, saveSync, launchSync, holdLaunch = false, failRefresh = false
 const scenario = params.get('scenario')
+const pausedInstall = scenario === 'waiting' || scenario === 'waiting-replay'
+const commands = [], streams = []
+let installCount = 0, distributionPath
 const original = {packType: 'full', targetOS: 'darwin', targetArch: 'arm64', agentIds: ['codex'], outputDir: 'D:\\saved'}
 let rejectStart = scenario === 'resume', failTask = scenario === 'resume' || scenario === 'active'
-if (scenario === 'autosave') {
+if (pausedInstall) {
+  snapshot.zipPath = 'D:\\good.zip'
+  if (scenario === 'waiting-replay') snapshot.taskId = 'id'
+} else if (scenario === 'autosave') {
   snapshot.zipPath = ''
 } else if (scenario === 'gateway' || scenario === 'sync') {
   snapshot.zipPath = ''
@@ -59,6 +65,15 @@ window.fetch = async (path, opts) => {
   }
   const data = JSON.parse(opts.body || '{}')
   let body = {}, status = 200
+  if (pausedInstall && (path === '/api/tasks/id/retry' || path === '/api/tasks/id/cancel')) {
+    return new Promise(resolve => commands.push({
+      path, data, method: opts.method,
+      respond(status) {
+        const error = status === 200 ? {} : {error: 'Ignored detail: secret-for-retry ' + data.retryId}
+        resolve(new Response(JSON.stringify(error), {status}))
+      }
+    }))
+  }
   switch (path) {
     case '/api/app/heartbeat': break
     case '/api/session':
@@ -167,6 +182,7 @@ window.fetch = async (path, opts) => {
       }
       break
     case '/api/pack': case '/api/install': case '/api/rollback':
+      if (path === '/api/install') installCount++
       if (rejectStart) {
         rejectStart = false
         return new Response('{"error":"请选择有效的输出目录"}', {status: 400})
@@ -201,7 +217,7 @@ window.fetch = async (path, opts) => {
       Object.assign(admin, data)
       body = admin
       break
-    case '/api/distribute': body.outputPath = 'C:\\out\\app.exe'; break
+    case '/api/distribute': body.outputPath = distributionPath; break
     default: throw new Error('Unexpected request ' + path)
   }
   return new Response(JSON.stringify(body), {status})
@@ -216,6 +232,12 @@ window.EventSource = class {
       this.url = path
       this.readyState = EventSource.OPEN
       windows.push(this)
+      return
+    }
+    if (pausedInstall) {
+      this.url = path
+      this.readyState = EventSource.OPEN
+      streams.push(this)
       return
     }
     const kind = lastTask.route.split('/').pop()
@@ -314,6 +336,109 @@ const complete = async () => {
   await closed()
 }
 
+async function testWaiting() {
+  const replay = scenario === 'waiting-replay'
+  if (!replay) {
+    await until('.window .primary:enabled')
+    change('#gateway', 'https://install.test/v1')
+    change('#apiKey', 'secret-for-retry')
+    click('.window .primary')
+  }
+  await wait(() => streams.length, 'Original install stream')
+  const source = streams[0]
+  check(source.url === '/api/tasks/id/events', 'Wrong install stream')
+  const emit = (seq, status, percent, message, logLine, retryId) => source.onmessage({
+    lastEventId: String(seq), data: JSON.stringify({kind: 'install', status, percent, message, logLine, retryId})
+  })
+  const blocked = () => emit(2, 'waiting', 10, 'Orca 仍在运行', '等待退出 ' + unsafe, 'first-id')
+  const verified = () => emit(4, 'waiting', 55, '请退出占用文件的助手', '已保留校验结果', 'second-id')
+  const retry = '.retry-install', cancel = '.cancel-task'
+  const checkRetry = (count, id) => {
+    const command = commands.at(-1)
+    check(commands.length === count && command.path === '/api/tasks/id/retry' && command.method === 'POST' &&
+      JSON.stringify(command.data) === JSON.stringify({retryId: id}), 'Wrong retry route, credentials or token')
+    check(q(retry).disabled && !q(cancel).disabled, 'Continuation was not locked or could not be cancelled')
+  }
+  await emit(1, 'running', 10, '检查 Orca', '开始检查')
+  await blocked()
+  check(q('.emblem.paused') && !q('.emblem[aria-busy=true]') && q('dialog').dataset.locked, 'Waiting became terminal or kept spinning')
+  check(q(retry).innerText === '已退出，继续安装' && !q(retry).disabled && q(cancel).innerText === '取消任务', 'Waiting actions missing')
+  check(q('.meter progress').value === 10 && q('dialog .message').textContent === 'Orca 仍在运行' &&
+    !q('#wait-note').textContent.includes('已完成') && q('#wait-note').textContent.includes('30 分钟'), 'Wrong preflight details')
+  click('dialog summary')
+  check(q('dialog pre').innerText.includes('开始检查') && q('dialog pre').innerText.includes(unsafe) && !q('.unexpected'), 'Unsafe or lost wait log')
+  check(q('dialog').scrollWidth <= q('dialog').clientWidth, 'Waiting screen overflows')
+  if (!replay) {
+    click(retry)
+    click(retry)
+    source.readyState = EventSource.CONNECTING
+    source.onerror()
+    source.readyState = EventSource.OPEN
+    source.onopen()
+    await blocked()
+    click(retry)
+    checkRetry(1, 'first-id')
+    commands[0].respond(503)
+    await until('.retry-install:enabled')
+    check(!q('dialog .error').hidden && !q('dialog').innerText.includes('secret-for-retry'), 'Retry error leaked credentials')
+    click(retry)
+    checkRetry(2, 'first-id')
+    commands[1].respond(200)
+    await pause(10)
+    check(q(retry).disabled && q('.emblem.paused'), 'HTTP alone advanced the install')
+  }
+  await emit(3, 'running', 55, '继续检查')
+  check(q(retry).hidden && q('#wait-note').hidden && q('.emblem[aria-busy=true]'), 'Resumed task did not restore progress')
+  await verified()
+  await blocked()
+  check(q('.meter progress').value === 55 && q('#wait-note').innerText.includes('已完成解压和校验') &&
+    q('dialog .message').innerText.includes('占用文件') && !q(retry).disabled, 'Replayed an old waiting step')
+  check(q('dialog details').open && q('dialog pre').innerText.split('等待退出').length === 2, 'Log collapsed or duplicated on replay')
+  click(retry)
+  checkRetry(replay ? 1 : 3, 'second-id')
+  if (replay) {
+    commands[0].respond(409)
+    await until('dialog .error:not([hidden])')
+    click(retry)
+    check(q(retry).disabled && commands.length === 1 && q('dialog .error').innerText.includes('等待已结束'), 'Expired request enabled again')
+    await emit(5, 'waiting', 65, '仍有文件占用', '等待关闭文件', 'third-id')
+    check(!q(retry).disabled && q('dialog .error').hidden, 'New wait inherited an old error')
+    click(cancel)
+    click(cancel)
+    click(retry)
+    check(commands.length === 2 && commands[1].path === '/api/tasks/id/cancel' &&
+      !Object.keys(commands[1].data).length && q(cancel).disabled && q(retry).disabled, 'Cancellation raced continuation')
+    commands[1].respond(503)
+    await until('.cancel-task:enabled')
+    check(!q(retry).disabled && !q('dialog .error').hidden, 'Failed cancellation removed the continuation')
+    click(retry)
+    checkRetry(3, 'third-id')
+    click(cancel)
+    check(commands[3].path === '/api/tasks/id/cancel', 'Unable to cancel with a retry still in flight')
+    commands[3].respond(200)
+    delete snapshot.taskId
+    await emit(6, 'cancelled', 65, '已取消')
+    commands[2].respond(409)
+    await pause(10)
+    check(q('dialog .stopped') && !q('dialog .resume') && !q(retry) && q('dialog .error').hidden, 'Late retry overwrote cancellation')
+  } else {
+    await emit(5, 'running', 55, '正在检查运行状态')
+    await emit(6, 'waiting', 65, '仍有文件占用', '等待关闭文件', 'third-id')
+    commands[2].respond(409)
+    await pause(10)
+    check(!q(retry).disabled && q('dialog .error').hidden, 'A stale retry response locked the next wait')
+    click(retry)
+    checkRetry(4, 'third-id')
+    await emit(7, 'done', 100, '完成')
+    commands[3].respond(409)
+    await pause(10)
+    check(q('dialog .success') && q('dialog .error').hidden && !q(retry), 'Late retry response overwrote completion')
+  }
+  check(installCount === (replay ? 0 : 1) && streams.length === 1 && source.readyState === EventSource.CLOSED,
+    'Continuation restarted the task or stream')
+  check(!q('dialog').innerHTML.includes('secret-for-retry') && !q('dialog').innerHTML.includes('second-id'), 'Sensitive data appeared in task UI')
+}
+
 async function testPending() {
   if (scenario === 'active') {
     await until('dialog .result')
@@ -388,6 +513,11 @@ async function pack() {
   if (innerWidth > 670) check(q('.card').getBoundingClientRect().bottom < q('.dock').getBoundingClientRect().top, 'Dock overlaps first card')
   check(q('.summary').textContent.includes('claude') && q('.summary').textContent.includes('pi'), 'Missing selected assistants')
   await until('.selector .notice:not([hidden])')
+  if (innerWidth > 670) {
+    const add = q('#home .extras button'), rect = add.getBoundingClientRect()
+    check(add.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)),
+      'Catalog warning pushed the Add button behind the dock')
+  }
   click('.sync')
   await until('.selector .notice[hidden]')
   click('.agent[data-id=pi]')
@@ -896,10 +1026,18 @@ async function edit() {
   submit()
   await closed()
   check(admin.presets[1].gateway === (online ? '' : 'https://example.org/v1'), 'Gateway edit lost')
-  click('#admin .dock .primary')
-  await until('dialog[open]')
-  submit()
-  await complete()
+  for (const output of ['C:\\out\\app.exe', 'C:\\out\\app.zip', '/tmp/OrcaBox.ZIP']) {
+    distributionPath = output
+    click('#admin .dock .primary')
+    await until('dialog[open]')
+    submit()
+    await until('dialog .success')
+    const info = q('dialog .message').innerText
+    check(q('dialog .output').textContent === output, 'Distribution output missing')
+    if (output.endsWith('.exe')) check(info.includes('当前方案') && !info.includes('builtin.orcabox'), 'Single file shown as an archive')
+    else check(['完整解压至独立目录', '保持文件名不变', 'builtin.orcabox', '同一目录', '可信来源', '自定义内容'].every(part => info.includes(part)), 'Distribution archive instructions missing')
+    await complete()
+  }
 }
 
 function testBackgroundWindow() {
@@ -930,6 +1068,7 @@ function testBackgroundWindow() {
 async function run() {
   await until('#home')
   check(document.documentElement.scrollWidth <= innerWidth, 'Horizontal overflow on initial screen')
+  if (pausedInstall) return testWaiting()
   if (scenario === 'autosave') return firstRunAutosave()
   if (scenario === 'gateway') return gatewaySettings()
   if (scenario === 'sync') return gatewaySync()

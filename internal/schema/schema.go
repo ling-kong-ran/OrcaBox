@@ -7,6 +7,10 @@ const SchemaVersion = "1.0"
 
 type Progress func(percent int, message, logLine string)
 
+// RetryPrompt pauses the current task until the user requests another check.
+// It never authorizes closing an application or bypassing a failed check.
+type RetryPrompt func(message, logLine string) error
+
 type Recipe struct {
 	Platforms []string `json:"platforms,omitempty"`
 	ID        string   `json:"id"`

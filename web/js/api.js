@@ -15,7 +15,11 @@ export async function api(route, data, method = data === undefined ? 'GET' : 'PO
   }
   if (res.status === 204) return {}
   const result = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(result?.error || `请求失败（${res.status}）`)
+  if (!res.ok) {
+    const error = new Error(result?.error || `请求失败（${res.status}）`)
+    error.status = res.status
+    throw error
+  }
   if (result === null) throw new Error('应用未返回有效数据，请重试。')
   return result
 }

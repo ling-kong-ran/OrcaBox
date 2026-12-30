@@ -11,8 +11,8 @@ import (
 // The first launch request is a probe when another desktop owns Electron's
 // single-instance lock. Only a separate user-confirmed request may close it.
 var ErrRestartRequired = errors.New("Orca 已在运行。请保存工作，确认后将退出并重新打开 Orca")
-var errDesktopStatus = errors.New("无法确认 Orca 的运行状态，请手动退出 Orca 后重试")
-var errDesktopQuit = errors.New("无法请求 Orca 正常退出。请先保存工作并从 Orca 菜单退出，再重新打开")
+var errDesktopStatus = errors.New("无法核实 Orca 是否已退出。请稍后重试，若仍失败，请检查当前账户的进程访问权限")
+var errDesktopQuit = errors.New("无法请求 Orca 正常退出。请先保存工作并从 Orca 菜单退出后重试")
 var errDesktopBusy = errors.New("Orca 仍在运行，未强制关闭。请处理未保存的内容，或从系统托盘退出 Orca 后再试")
 
 type desktopActivity func(exe string, requestQuit bool) (running bool, err error)
@@ -35,31 +35,58 @@ func waitForDesktopExit(parent context.Context, exe string, activity desktopActi
 	if err := parent.Err(); err != nil {
 		return err
 	}
-	active, err := activity(exe, true)
-	if err != nil {
+	active, requestErr := activity(exe, true)
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	if requestErr != nil && !errors.Is(requestErr, errDesktopStatus) {
 		return errDesktopQuit
 	}
-	if !active {
+	if !active && requestErr == nil {
 		return nil
 	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	poll := time.NewTicker(250 * time.Millisecond)
-	defer poll.Stop()
+	var uncertainSince time.Time
+	return pollDesktop(parent, timeout, func() (bool, error) {
+		active, err := activity(exe, false)
+		if err != nil && !errors.Is(err, errDesktopStatus) {
+			return false, errDesktopStatus
+		}
+		// The OS may deny a token or path query while a process is exiting.
+		// Give a fresh snapshot a chance, without ever re-sending the close.
+		if err != nil || requestErr != nil && active {
+			if uncertainSince.IsZero() {
+				uncertainSince = time.Now()
+			}
+			return time.Since(uncertainSince) < 2*time.Second, errDesktopStatus
+		}
+		uncertainSince = time.Time{}
+		if active {
+			return true, errDesktopBusy
+		}
+		return false, nil
+	})
+}
+
+// Probe again at the deadline instead of returning a stale busy result from
+// the preceding poll. The callback must never send another close request.
+func pollDesktop(ctx context.Context, timeout time.Duration, probe func() (retry bool, status error)) error {
+	deadline := time.Now().Add(timeout)
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		retry, status := probe()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		delay := time.Until(deadline)
+		if !retry || delay <= 0 {
+			return status
+		}
 		select {
-		case <-parent.Done():
-			return parent.Err()
-		case <-timer.C:
-			return errDesktopBusy
-		case <-poll.C:
-			active, err = activity(exe, false)
-			if err != nil {
-				return errDesktopStatus
-			}
-			if !active {
-				return nil
-			}
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(min(delay, 250*time.Millisecond)):
 		}
 	}
 }

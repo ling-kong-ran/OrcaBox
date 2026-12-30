@@ -1,6 +1,5 @@
-// Package overlay appends a standard ZIP to a clean application binary.
-// A marked ZIP comment gives the original executable length even after
-// repeated exports. On macOS a verified ad-hoc signature follows the ZIP.
+// Package overlay distributes team presets inside a marked ZIP, either
+// appended to the application or stored beside a byte-preserved executable.
 package overlay
 
 import (
@@ -25,6 +24,17 @@ import (
 const marker = "OrcaBox/1:"
 const sidecar = "builtin.orcabox"
 
+func appName(kind string) string {
+	if kind == schema.Offline {
+		return "OrcaBox-Installer"
+	}
+	return "OrcaBox-Packer"
+}
+
+func windowsDistributionName(kind string) string {
+	return appName(kind) + "-User.exe"
+}
+
 func read(r *os.File) (*zip.Reader, int64, error) {
 	stat, err := r.Stat()
 	if err != nil {
@@ -48,18 +58,19 @@ func read(r *os.File) (*zip.Reader, int64, error) {
 }
 
 // CopyLauncher keeps a standalone entry point after the installer or USB
-// drive has been removed. Never copy a Windows/Linux distribution's appended
-// team payload. Signed macOS images cannot be truncated after signing.
+// drive has been removed. An unsigned overlay is stripped. A signed PE is
+// copied intact, without its separate team preset.
 func CopyLauncher(exe, dst string) error {
 	src, err := os.Open(exe)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-	_, n, err := read(src)
+	app, err := inspectApplication(src)
 	if err != nil {
 		return err
 	}
+	n := app.length
 	if runtime.GOOS == "darwin" {
 		st, err := src.Stat()
 		if err != nil {
@@ -90,24 +101,47 @@ func Load(exe, kind string) (*schema.Builtin, func(), error) {
 		return nil, noop, err
 	}
 	defer f.Close()
-	z, _, err := read(f)
+	app, err := inspectApplication(f)
 	if err != nil {
 		return nil, noop, err
 	}
+	z := app.embedded
 	if z == nil {
-		sc, err := os.Open(filepath.Join(filepath.Dir(exe), sidecar))
+		// A downloaded release must not silently adopt an unrelated preset.
+		// A renamed distribution must not silently switch into admin mode.
+		expectedName := windowsDistributionName(kind)
+		distribution := strings.EqualFold(filepath.Base(exe), expectedName)
+		path := filepath.Join(filepath.Dir(exe), sidecar)
+		info, err := os.Lstat(path)
 		if errors.Is(err, fs.ErrNotExist) {
+			if app.hasPECertificate && distribution {
+				return nil, noop, errors.New("缺少 builtin.orcabox，请先完整解压分发版 ZIP，再启动应用")
+			}
 			return nil, noop, nil
 		}
 		if err != nil {
 			return nil, noop, err
 		}
-		defer sc.Close()
-		z, _, err = read(sc)
+		if app.hasPECertificate && !distribution {
+			return nil, noop, fmt.Errorf("同目录存在 builtin.orcabox。请将分发版完整解压到独立目录并保留 %s 原名，或将原始发布版移至其他目录", expectedName)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, noop, errors.New("内置配置必须是普通文件")
+		}
+		sc, err := os.Open(path)
 		if err != nil {
 			return nil, noop, err
 		}
-		if z == nil {
+		defer sc.Close()
+		if opened, err := sc.Stat(); err != nil || !os.SameFile(info, opened) {
+			return nil, noop, errors.New("读取时内置配置已变化")
+		}
+		var base int64
+		z, base, err = read(sc)
+		if err != nil {
+			return nil, noop, err
+		}
+		if z == nil || base != 0 {
 			return nil, noop, errors.New("无法识别内置配置文件")
 		}
 	}
@@ -248,25 +282,25 @@ func Export(exe, outDir string, b schema.Builtin) (string, error) {
 		return "", err
 	}
 	defer src.Close()
-	existing, base, err := read(src)
+	app, err := inspectApplication(src)
 	if err != nil {
 		return "", err
 	}
-	name := "OrcaBox-Packer"
-	if b.AppKind == schema.Offline {
-		name = "OrcaBox-Installer"
-	}
-	ext := ""
-	if runtime.GOOS == "windows" {
+	name := appName(b.AppKind)
+	base := app.length
+	ext, companion := "", ""
+	if app.hasPECertificate {
+		ext, companion = ".zip", windowsDistributionName(b.AppKind)
+	} else if runtime.GOOS == "windows" {
 		ext = ".exe"
 	} else if runtime.GOOS == "darwin" {
 		if out, err := signedExport(src, base, outDir, name, b); err == nil {
 			return out, nil
-		} else if existing != nil {
+		} else if app.embedded != nil {
 			// A truncated, previously signed binary is not a valid fallback.
 			return "", fmt.Errorf("无法重签分发版，请从原始应用导出：%w", err)
 		}
-		ext = ".zip"
+		ext, companion = ".zip", name
 	}
 	dst := filepath.Join(outDir, name+"-User"+ext)
 	if _, err := os.Lstat(dst); err == nil {
@@ -276,8 +310,8 @@ func Export(exe, outDir string, b schema.Builtin) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if runtime.GOOS == "darwin" {
-		err = writeMac(f, name, io.NewSectionReader(src, 0, base), b)
+	if companion != "" {
+		err = writeDistribution(f, companion, io.NewSectionReader(src, 0, base), b)
 	} else {
 		_, err = io.CopyN(f, io.NewSectionReader(src, 0, base), base)
 		if err == nil {
@@ -304,7 +338,7 @@ func Export(exe, outDir string, b schema.Builtin) (string, error) {
 	return dst, nil
 }
 
-func writeMac(out io.Writer, name string, src io.Reader, b schema.Builtin) error {
+func writeDistribution(out io.Writer, name string, src *io.SectionReader, b schema.Builtin) error {
 	z := zip.NewWriter(out)
 	h := &zip.FileHeader{Name: name, Method: zip.Deflate}
 	h.SetMode(0755)
@@ -312,7 +346,7 @@ func writeMac(out io.Writer, name string, src io.Reader, b schema.Builtin) error
 	if err != nil {
 		return err
 	}
-	if _, err = io.Copy(exe, src); err != nil {
+	if _, err = io.CopyN(exe, src, src.Size()); err != nil {
 		return err
 	}
 	h = &zip.FileHeader{Name: sidecar, Method: zip.Store}

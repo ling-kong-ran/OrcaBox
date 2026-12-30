@@ -65,6 +65,8 @@ test('desktop views and controls', {skip: !chrome && 'CHROME not set'}, async t 
     ['offline-installer', 'admin', 900, 768],
     ['offline-installer', 'admin', 375, 758],
     ['offline-installer', 'user', 320, 640],
+    ['offline-installer', 'admin', 900, 768, 'waiting'],
+    ['offline-installer', 'user', 320, 640, 'waiting-replay'],
     ['offline-installer', 'admin', 960, 840, 'native'],
     ['offline-installer', 'user', 320, 640, 'native'],
     ['offline-installer', 'admin', 960, 840, 'upgrade'],

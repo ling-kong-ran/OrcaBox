@@ -49,7 +49,12 @@ func adjacent(dir string) string {
 	list, _ := os.ReadDir(dir)
 	var selected string
 	for _, e := range list {
-		if !e.Type().IsRegular() || !strings.HasSuffix(strings.ToLower(e.Name()), ".zip") || !strings.HasPrefix(e.Name(), "OrcaBox-") {
+		name := strings.ToLower(e.Name())
+		if !e.Type().IsRegular() || !strings.HasSuffix(name, ".zip") || !strings.HasPrefix(e.Name(), "OrcaBox-") {
+			continue
+		}
+		// An exported application ZIP carries a preset, not a bundle manifest.
+		if strings.HasPrefix(name, "orcabox-installer-user") || strings.HasPrefix(name, "orcabox-packer-user") {
 			continue
 		}
 		if selected != "" {
@@ -186,7 +191,7 @@ func register(ctx context.Context, a *server.App) error {
 			return nil, errors.New("请填写完整的离线包路径和安装目录")
 		}
 		req.InstallDir = filepath.Clean(req.InstallDir)
-		return a.Start("install", func(ctx context.Context, p schema.Progress) (string, error) {
+		return a.StartWithRetry("install", func(ctx context.Context, p schema.Progress, retry schema.RetryPrompt) (string, error) {
 			cfg, err := a.Store.Read()
 			if err != nil {
 				return "", err
@@ -197,7 +202,7 @@ func register(ctx context.Context, a *server.App) error {
 			if err = resolveInstallService(a.Dir, &req, cfg.PendingService, b.Gateway); err != nil {
 				return "", err
 			}
-			if err = installer.Install(ctx, req, p); err != nil {
+			if err = installer.InstallWithRetry(ctx, req, p, retry); err != nil {
 				return "", err
 			}
 			if err = rememberInstallation(a, req.InstallDir, cfg.PendingService); err != nil {

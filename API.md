@@ -19,7 +19,7 @@
 | `PUT /presets` | 提交 `{activeId,presets}`，每个方案含 `id,name,gateway,extraIds`。返回更新后的管理员配置 |
 | `POST /builtins`、`POST /user-extras` | 提交扩展，返回更新后的 bootstrap。新增内置项会自动加入当前方案 |
 | `DELETE /builtins`、`DELETE /user-extras` | 提交 `{id}`，返回更新后的 bootstrap。移除内置项时同步清理预设中的引用 |
-| `POST /distribute` | 管理员提交 `{outputDir}`，返回 `{outputPath}` |
+| `POST /distribute` | 管理员提交 `{outputDir}`，返回 `{outputPath}`。带签名的 Windows 程序导出为 `-User.zip`，解压后应将原样保留的 `-User.exe` 与 `builtin.orcabox` 放在同一目录 |
 | `POST /system/pick-folder`、`POST /system/pick-zip` | 可提交 `{requestId}`，使用 32 位十六进制随机标识。返回 `{path}`，取消时为空字符串。ZIP 选择仅用于安装端 |
 | `POST /system/cancel-pick` | 提交 `{requestId}`，只取消对应的原生选择窗口。浏览器也会中止原取值请求 |
 | `POST /system/open-folder` | 提交 `{path}`，可以是目录或文件 |
@@ -67,6 +67,10 @@
 
 ## 异步任务
 
-打包、安装和回滚返回 `{taskId}`。使用 `GET /tasks/{id}/events` 订阅 SSE。每条消息含 `kind,percent,message,logLine,status,outputPath`。状态从 `running` 进入 `done`、`error` 或 `cancelled`。终态关闭 EventSource 并刷新 bootstrap。服务端保留最近 12 项任务及每项最后 512 条事件，支持按 Last-Event-ID 重连。数据不跨进程保留。
+打包、安装和回滚返回 `{taskId}`。使用 `GET /tasks/{id}/events` 订阅 SSE。每条消息含 `kind,percent,message,logLine,status,outputPath`。运行状态为 `running`，等待用户操作时为 `waiting`。仅在终态 `done`、`error` 或 `cancelled` 关闭 EventSource 并刷新 bootstrap。服务端保留最近 12 项任务及每项最后 512 条事件，支持按 Last-Event-ID 重连。数据不跨进程保留。
+
+Windows 原位升级前，若 Orca 仍占用目标程序或进程状态无法核实，安装任务可发出 `waiting` 事件，附带一次性 `retryId`。处理占用后向 `POST /tasks/{id}/retry` 提交 `{"retryId":"当前等待标识"}`。成功返回 `{}`，继续订阅原事件流。重复或过期请求返回 HTTP 409。该接口不接受安装参数、密钥或退出授权，也不会强制结束进程。
+
+每次等待最长 30 分钟。展开前的等待只重新检测占用。已经展开时由同一任务保留临时目录和安装锁，继续时会复查源文件、临时目录变化及工作台升级条件，不重新解压整包。取消、超时或检测到文件变化会终止本次安装。新任务仍需独立校验。
 
 `POST /tasks/{id}/cancel` 请求取消。安装进入文件切换阶段后会先完成提交或恢复。每实例同时只接受一个写入任务，冲突返回 HTTP 409。

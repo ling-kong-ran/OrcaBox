@@ -31,10 +31,14 @@ const (
 )
 
 type bundle struct {
-	*zip.ReadCloser
+	*zip.Reader
+	file     *os.File
 	manifest schema.Manifest
 	expanded uint64
+	source   os.FileInfo
 }
+
+func (b *bundle) Close() error { return b.file.Close() }
 
 // Inspect checks the platform, manifest, and ZIP directory, without executing
 // or inflating the payload. Install verifies the bytes from its own open file.
@@ -52,14 +56,23 @@ func openBundle(name string) (*bundle, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("找不到离线包，请重新选择 ZIP 文件")
 	}
-	z, err := zip.OpenReader(name)
+	f, err := os.Open(name)
 	if err != nil {
-		if z != nil {
-			z.Close()
-		}
+		return nil, errors.New("离线包无法打开，请检查文件是否可读")
+	}
+	// File.Stat captures the ID from the open handle. On Windows an
+	// os.Stat result can resolve its ID lazily after a path was replaced.
+	info, err = f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, errors.New("无法读取离线包文件信息")
+	}
+	z, err := zip.NewReader(f, info.Size())
+	if err != nil {
+		f.Close()
 		return nil, errors.New("离线包无法打开，请检查文件是否完整")
 	}
-	b := &bundle{ReadCloser: z}
+	b := &bundle{Reader: z, file: f, source: info}
 	if err = b.checkIndex(); err != nil {
 		b.Close()
 		return nil, err

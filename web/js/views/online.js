@@ -49,9 +49,10 @@ export function packer(root) {
         </div>
         <div class="grid"><p class="empty">正在读取助手列表…</p></div>
         <div class="line catalog-info">
-          <span class="muted"></span><button class="link" aria-expanded="false">查看全部助手${icon('down', 13)}</button>
+          <span class="muted"></span>
+          <p hidden class="notice" role="status"></p>
+          <button class="link" aria-expanded="false">查看全部助手${icon('down', 13)}</button>
         </div>
-        <p hidden class="notice" role="status"></p>
         <div class="orca">
           <span class="app-icon">${icon('app', 16)}</span>
           <span>内置 <strong>Orca 图形工作台</strong>，可直接打开所选助手</span>

@@ -106,7 +106,7 @@ func (a *App) API(pattern string, handle Handle) {
 		data, err := handle(r)
 		if err != nil {
 			code := http.StatusBadRequest
-			if errors.Is(err, errBusy) {
+			if errors.Is(err, errBusy) || errors.Is(err, errRetryExpired) {
 				code = http.StatusConflict
 			}
 			fail(w, code, err.Error())
@@ -130,6 +130,12 @@ func (a *App) Write(pattern string, handle Handle) {
 }
 
 func (a *App) Start(kind string, fn func(context.Context, schema.Progress) (string, error)) (any, error) {
+	return a.tasks.start(kind, func(ctx context.Context, p schema.Progress, _ schema.RetryPrompt) (string, error) {
+		return fn(ctx, p)
+	})
+}
+
+func (a *App) StartWithRetry(kind string, fn func(context.Context, schema.Progress, schema.RetryPrompt) (string, error)) (any, error) {
 	return a.tasks.start(kind, fn)
 }
 
@@ -207,6 +213,19 @@ func (a *App) routes() {
 	a.API("GET /api/bootstrap", a.bootstrap)
 	a.windowRoutes()
 	a.mux.HandleFunc("GET /api/tasks/{id}/events", a.tasks.events)
+	a.API("POST /api/tasks/{id}/retry", func(r *http.Request) (any, error) {
+		var req struct {
+			RetryID string `json:"retryId"`
+		}
+		if err := Decode(r, &req); err != nil {
+			return nil, err
+		}
+		t := a.tasks.find(r.PathValue("id"))
+		if t == nil {
+			return nil, errors.New("找不到该任务")
+		}
+		return nil, t.resume(req.RetryID)
+	})
 	a.API("POST /api/tasks/{id}/cancel", func(r *http.Request) (any, error) {
 		t := a.tasks.find(r.PathValue("id"))
 		if t == nil {

@@ -11,7 +11,8 @@ const done = {pack: '离线包已生成', install: '安装完成', rollback: '�
 const tips = {
   pack: '将此文件带入内网，用 OrcaBox 内网安装端打开。',
   install: restartHint,
-  distribute: '将生成的应用发给使用者，当前方案会随应用一起分发。'
+  distribute: '将生成的应用发给使用者，当前方案会随应用一起分发。',
+  archive: '请分发整个 ZIP。完整解压至独立目录，保持文件名不变。程序与 builtin.orcabox 必须放在同一目录。仅使用可信来源提供的自定义内容。'
 }
 
 function progressPanel() {
@@ -33,7 +34,9 @@ function progressPanel() {
       <pre tabindex="0"></pre>
     </details>
     <div class="result-actions stack">
-      <button type="button" class="link" disabled>取消任务</button>
+      <p id="wait-note" class="muted" hidden></p>
+      <button type="button" class="primary large retry-install" aria-describedby="wait-note" hidden disabled>已退出，继续安装</button>
+      <button type="button" class="link cancel-task" disabled>取消任务</button>
       ${online() ? html`<p class="muted">取消后会保留已下载的内容，可稍后继续。</p>` : ''}
     </div>
   </div>`, true)
@@ -45,10 +48,12 @@ function finish(root, {kind, status, message, outputPath}, warning = '', saved) 
   const openApp = kind === 'install' || kind === 'rollback'
   const path = outputPath || (openApp && app.detectedState?.installDir)
   const desktop = openApp && app.detectedState?.installDir === path ? app.detectedState : null
-  const hint = gatewayNotice(desktop?.gatewaySync, desktop?.orcaRunning)
+  const hint = kind === 'distribute' && /\.zip$/i.test(outputPath)
+    ? tips.archive : gatewayNotice(desktop?.gatewaySync, desktop?.orcaRunning)
   root.dataset.locked = ''
   const emblem = $('.emblem', root)
   emblem.removeAttribute('aria-busy')
+  emblem.classList.remove('paused')
   emblem.classList.add(ok ? 'success' : 'stopped')
   emblem.innerHTML = icon(ok ? 'check' : cancelled ? 'close' : 'alert', 29)
   const failed = {pack: '打包失败', install: '安装失败', rollback: '回滚失败'}
@@ -113,33 +118,98 @@ export function follow(taskId, root = progressPanel(), submittedPack) {
   const fileMeter = $('progress', transfer)
   const logs = $('details', root)
   logs.addEventListener('toggle', () => { log.scrollTop = log.scrollHeight })
-  const cancel = $('.result-actions button', root)
-  const warn = message => report($('.error', root), message)
-  let ended = false
+  const cancel = $('.cancel-task', root)
+  const retry = $('.retry-install', root)
+  const note = $('#wait-note', root)
+  const emblem = $('.emblem', root)
+  const error = $('.error', root)
+  let ended = false, cancelling = false, reconnecting = false
+  let waiting, issue = '', lastSeq = 0
 
-  cancel.disabled = false
-  cancel.addEventListener('click', async () => {
-    cancel.disabled = true
+  function controls() {
+    cancel.disabled = ended || cancelling
+    cancel.textContent = cancelling ? '正在取消…' : '取消任务'
+    retry.hidden = !waiting
+    note.hidden = !waiting || waiting.expired
+    retry.disabled = ended || cancelling || reconnecting || !waiting?.id || waiting.sent || waiting.expired
+    retry.textContent = waiting?.expired ? '等待已结束' : waiting?.sent ? '正在继续…' : '已退出，继续安装'
+    report(error, reconnecting ? '连接暂时中断，正在重新连接…' : issue)
+  }
+
+  // The server owns both the staged files and the one-use continuation.
+  // Never retain or resubmit installation options when resuming a task.
+  retry.addEventListener('click', async () => {
+    if (retry.disabled || !waiting) return
+    const attempt = waiting
+    attempt.sent = true
+    issue = ''
+    controls()
     try {
-      await api(route + '/cancel', {})
-      cancel.textContent = '正在取消…'
-    } catch (error) {
-      if (!ended) warn(error.message)
-      cancel.disabled = false
+      await api(route + '/retry', {retryId: attempt.id})
+      // The original event stream reports the next task state.
+    } catch (e) {
+      if (ended || waiting !== attempt) return
+      attempt.sent = false
+      attempt.expired = e.status === 409
+      issue = attempt.expired ? '此次等待已结束，请刷新查看最新进度。' : '未能确认继续安装，请重试或刷新查看进度。'
+      controls()
     }
   })
 
-  stream.onopen = () => warn('')
+  controls()
+  cancel.addEventListener('click', async () => {
+    if (cancel.disabled || ended) return
+    cancelling = true
+    controls()
+    try {
+      await api(route + '/cancel', {})
+    } catch {
+      if (ended) return
+      cancelling = false
+      issue = '未能确认取消，请重试或刷新查看进度。'
+      controls()
+    }
+  })
+
+  stream.onopen = () => {
+    if (ended) return
+    reconnecting = false
+    controls()
+  }
   stream.onerror = () => {
+    if (ended) return
     if (stream.readyState === EventSource.CLOSED) {
+      ended = true
       finish(root, {status: 'error', message: '无法读取任务状态，请刷新窗口查看结果。'})
-    } else warn('连接暂时中断，正在重新连接…')
+    } else {
+      reconnecting = true
+      controls()
+    }
   }
 
   stream.onmessage = async event => {
+    if (ended) return
+    // A reconnect can replay data from before a click. Ignore old task
+    // sequence numbers without truncating the log or rearming a used button.
+    const seq = Number(event.lastEventId)
+    if (seq > 0 && seq <= lastSeq) return
+    if (seq > 0) lastSeq = seq
     const data = JSON.parse(event.data)
     const percent = Math.min(100, Math.max(0, Math.round(data.percent || 0)))
-    $('#dialog-title', root).textContent = running[data.kind] || '正在处理'
+    const paused = data.status === 'waiting' && data.kind === 'install'
+    if (paused || waiting) {
+      if (paused && waiting && waiting.id === data.retryId) return
+      waiting = paused ? {id: typeof data.retryId === 'string' ? data.retryId : '', sent: false, expired: false} : null
+      issue = paused && !waiting.id ? '暂时无法继续，请刷新查看最新进度。' : ''
+      if (paused) {
+        emblem.removeAttribute('aria-busy')
+        note.textContent = (percent >= 55 ? '已完成解压和校验，可从当前步骤继续。' : '离线包尚未解压。') + '本次最多等待 30 分钟。'
+      } else emblem.setAttribute('aria-busy', 'true')
+      emblem.classList.toggle('paused', paused)
+      emblem.innerHTML = icon(paused ? 'alert' : 'sync', 26)
+      controls()
+    }
+    $('#dialog-title', root).textContent = paused ? '安装已暂停' : running[data.kind] || '正在处理'
     $('.message', root).textContent = data.message || ''
     $('.meter progress', root).value = percent
     $('.meter span', root).textContent = '总进度 ' + percent + '%'
@@ -165,11 +235,11 @@ export function follow(taskId, root = progressPanel(), submittedPack) {
       if (log.childNodes.length > 500) log.firstChild.remove()
       if (followEnd) log.scrollTop = log.scrollHeight
     }
-    if (data.status === 'running') return
+    if (data.status === 'running' || paused) return
 
     ended = true
     stream.close()
-    cancel.disabled = true
+    controls()
     let warning = '', saved
     try {
       await refresh()

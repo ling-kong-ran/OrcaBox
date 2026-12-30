@@ -47,7 +47,7 @@ func TestExportRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer f.Close()
-			out = unpackMacDistribution(t, &f.Reader, base)
+			out = unpackDistribution(t, &f.Reader, base, "OrcaBox-Installer")
 		} else {
 			// A signed single-file distribution must keep its complete
 			// signature when used as a launcher, including the embedded ZIP.
@@ -95,16 +95,15 @@ func TestExportRoundTrip(t *testing.T) {
 	}
 }
 
-func unpackMacDistribution(t *testing.T, z *zip.Reader, base []byte) string {
+func unpackDistribution(t *testing.T, z *zip.Reader, base []byte, app string) string {
 	t.Helper()
 	dir := t.TempDir()
-	const app = "OrcaBox-Installer"
 	if len(z.File) != 2 {
 		t.Fatal("expected an executable and one sidecar")
 	}
 	for _, f := range z.File {
 		if f.Name != app && f.Name != sidecar {
-			t.Fatal("unexpected file in macOS distribution")
+			t.Fatal("unexpected file in distribution")
 		}
 		r, err := f.Open()
 		if err != nil {
@@ -116,7 +115,7 @@ func unpackMacDistribution(t *testing.T, z *zip.Reader, base []byte) string {
 			t.Fatal(err)
 		}
 		if f.Name == app && (f.Mode().Perm()&0100 == 0 || !bytes.Equal(data, base)) {
-			t.Fatal("macOS sidecar package changed the original executable")
+			t.Fatal("sidecar package changed the original executable")
 		}
 		if err = os.WriteFile(filepath.Join(dir, f.Name), data, 0700); err != nil {
 			t.Fatal(err)
@@ -130,14 +129,14 @@ func TestMacSidecarRoundTrip(t *testing.T) {
 	base := []byte("original executable")
 	cfg := schema.Builtin{AppKind: schema.Offline, Role: "user", Gateway: "https://models.test"}
 	var buf bytes.Buffer
-	if err := writeMac(&buf, "OrcaBox-Installer", bytes.NewReader(base), cfg); err != nil {
+	if err := writeDistribution(&buf, "OrcaBox-Installer", io.NewSectionReader(bytes.NewReader(base), 0, int64(len(base))), cfg); err != nil {
 		t.Fatal(err)
 	}
 	z, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := unpackMacDistribution(t, z, base)
+	out := unpackDistribution(t, z, base, "OrcaBox-Installer")
 	loaded, cleanup, err := Load(out, schema.Offline)
 	if err != nil {
 		t.Fatal(err)

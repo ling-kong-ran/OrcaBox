@@ -105,7 +105,7 @@ func TestDesktopWindowsSelectedCopy(t *testing.T) {
 	other := start("测试 2")
 	check := func(exe string, want bool) {
 		t.Helper()
-		if running, err := orcaRunning(registeredDesktop{gui: exe}); err != nil || running != want {
+		if running, err := orcaRunning(registeredDesktop{gui: exe}); err != nil || running.gui != want {
 			t.Fatalf("update status %s: got %v (%v), want %v", exe, running, err, want)
 		}
 		if running, err := desktopStatus(exe, false); err != nil || running != want {
@@ -128,5 +128,111 @@ func TestDesktopWindowsSelectedCopy(t *testing.T) {
 	}
 	if err := waitForDesktopExit(ctx, other, desktopStatus, 5*time.Second); err != nil {
 		t.Fatal("other", err)
+	}
+}
+
+// A non-windowed CLI fixture. It exits voluntarily on a private marker, with
+// a hard deadline internal to the child in case the parent stops.
+func TestDesktopCLIFixture(t *testing.T) {
+	if os.Getenv("ORCABOX_FAKE_CLI") != "1" {
+		return
+	}
+	must(t, os.WriteFile("ready", nil, 0600))
+	deadline := time.Now().Add(12 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat("release"); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("parent never released fixture")
+}
+
+func TestDesktopCLIAndSessionBoundaries(t *testing.T) {
+	self, err := os.Executable()
+	must(t, err)
+	data, err := os.ReadFile(self)
+	must(t, err)
+	dir := t.TempDir()
+	const name = "OrcaBoxCLIExitFixture.exe"
+	current := registeredDesktop{gui: filepath.Join(dir, name), cli: filepath.Join(dir, "resources", "bin", name)}
+	must(t, os.MkdirAll(filepath.Dir(current.cli), 0700))
+	must(t, os.WriteFile(current.cli, data, 0700))
+	cmd := exec.Command(current.cli, "-test.run=^TestDesktopCLIFixture$")
+	cmd.Dir = dir
+	cmd.Env = []string{"SystemRoot=" + os.Getenv("SystemRoot"), "ORCABOX_FAKE_CLI=1", "GORACE=atexit_sleep_ms=0"}
+	var output bytes.Buffer
+	cmd.Stderr, cmd.Stdout = &output, &output
+	must(t, cmd.Start())
+	done := make(chan struct{})
+	var childErr error
+	go func() { childErr = cmd.Wait(); close(done) }()
+	release := func() error { return os.WriteFile(filepath.Join(dir, "release"), nil, 0600) }
+	t.Cleanup(func() {
+		_ = release()
+		<-done
+		if childErr != nil {
+			t.Errorf("fixture: %v %s", childErr, output.String())
+		}
+	})
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "ready")); err == nil {
+			break
+		}
+		select {
+		case <-done:
+			t.Fatal("CLI fixture closed before ready")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	pid := uint32(cmd.Process.Pid)
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	must(t, err)
+	defer windows.CloseHandle(h)
+	if live, err := liveDesktopProcess(h); err != nil || !live {
+		t.Fatalf("live process: %t, %v", live, err)
+	}
+
+	// Simulate a different session number while inspecting only our own
+	// fixture. A foreign GUI can block an upgrade but must never enter the
+	// set of processes eligible for window close requests.
+	var session uint32
+	must(t, windows.ProcessIdToSessionId(pid, &session))
+	set := desktopWindows{procs: map[uint32]windows.Handle{}}
+	must(t, set.inspect(pid, session+1, nil, registeredDesktop{gui: current.cli}, make([]uint16, 32768)))
+	if !set.other || set.gui || len(set.procs) != 0 {
+		t.Fatalf("wrong session classification %+v", set.desktopUse)
+	}
+
+	// Even with an explicit close request for the desktop this launcher
+	// cannot receive one. Delay the CLI's exit until the first idle probe.
+	if active, err := desktopStatus(current.gui, true); err != nil || active {
+		t.Fatalf("CLI matched the GUI: %v, %v", active, err)
+	}
+	calls := 0
+	inspect := func(app registeredDesktop) (desktopUse, error) {
+		use, err := orcaRunning(app)
+		calls++
+		if calls == 1 {
+			if err != nil || !use.cli || use.gui || use.other {
+				t.Fatalf("CLI classification %+v, %v", use, err)
+			}
+			must(t, release())
+		}
+		return use, err
+	}
+	err = waitForOrcaIdle(context.Background(), current, inspect, 4*time.Second, func() error {
+		t.Fatal("unexpected close request for CLI")
+		return nil
+	})
+	must(t, err)
+	if calls < 2 {
+		t.Fatal("did not wait for launcher")
+	}
+	<-done
+	// The handle still exists after cmd.Wait. It must no longer count as
+	// a running process even when its image path remains available.
+	if live, err := liveDesktopProcess(h); err != nil || live {
+		t.Fatalf("exited process marked active: %v, %v", live, err)
 	}
 }

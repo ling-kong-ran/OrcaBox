@@ -91,3 +91,34 @@ func TestDesktopGracefulQuit(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopExitTransientQuery(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		failAt     int
+		persistent bool
+		want       error
+	}{
+		{"quit races with exit", 1, false, nil},
+		{"poll races with exit", 2, false, nil},
+		{"unknown stays blocked", 2, true, errDesktopStatus},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls, requests := 0, 0
+			probe := func(_ string, request bool) (bool, error) {
+				calls++
+				if request {
+					requests++
+				}
+				if calls == tc.failAt || tc.persistent && calls > tc.failAt {
+					return false, errDesktopStatus
+				}
+				return request, nil
+			}
+			err := waitForDesktopExit(context.Background(), "selected", probe, 50*time.Millisecond)
+			if !errors.Is(err, tc.want) || requests != 1 {
+				t.Fatalf("result %v after %d close requests", err, requests)
+			}
+		})
+	}
+}

@@ -18,7 +18,14 @@ var (
 	visitDesktopWindow = windows.NewCallback(collectDesktopWindow)
 )
 
+type desktopUse struct {
+	gui, cli bool // same login and installation
+	other    bool // same installation in another session or under another user
+	visible  bool
+}
+
 type desktopWindows struct {
+	desktopUse
 	procs   map[uint32]windows.Handle
 	windows []windows.HWND
 }
@@ -29,6 +36,7 @@ func collectDesktopWindow(hwnd windows.HWND, data unsafe.Pointer) uintptr {
 	if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err != nil || set.procs[pid] == 0 || !windows.IsWindowVisible(hwnd) {
 		return 1
 	}
+	set.visible = true
 	// Send a normal window close only to enabled top-level windows. Never
 	// dismiss or respond to an editor's save prompt or another owned dialog.
 	owner, _, _ := desktopWindowOwner.Call(uintptr(hwnd), 4) // GW_OWNER
@@ -42,30 +50,115 @@ func collectDesktopWindow(hwnd windows.HWND, data unsafe.Pointer) uintptr {
 }
 
 func sameDesktopUser(h windows.Handle, sid *windows.SID) bool {
+	same, err := desktopProcessUser(h, sid)
+	return err == nil && same
+}
+
+func desktopProcessUser(h windows.Handle, sid *windows.SID) (bool, error) {
 	var token windows.Token
-	if windows.OpenProcessToken(h, windows.TOKEN_QUERY, &token) != nil {
-		return false
+	if err := windows.OpenProcessToken(h, windows.TOKEN_QUERY, &token); err != nil {
+		return false, err
 	}
 	defer token.Close()
 	u, err := token.GetTokenUser()
-	return err == nil && sid.Equals(u.User.Sid)
+	if err != nil {
+		return false, err
+	}
+	return sid.Equals(u.User.Sid), nil
 }
 
-// The CLI, Electron helpers, and other installations can have the same file
-// name. Only address windows owned by this login and the selected GUI path.
-// Keep read-only process handles through dispatch to guard against PID reuse.
+// A process object can outlive its executable. A successful OpenProcess or
+// QueryFullProcessImageName alone does not establish that the PID is live.
+func liveDesktopProcess(h windows.Handle) (bool, error) {
+	status, err := windows.WaitForSingleObject(h, 0)
+	if err != nil {
+		return false, err
+	}
+	switch status {
+	case windows.WAIT_OBJECT_0:
+		return false, nil
+	case uint32(windows.WAIT_TIMEOUT):
+		return true, nil
+	}
+	return false, errDesktopStatus
+}
+
+func (set *desktopWindows) inspect(pid, session uint32, sid *windows.SID, current registeredDesktop, buf []uint16) error {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) { // vanished since the snapshot
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if set.procs[pid] != h {
+			windows.CloseHandle(h)
+		}
+	}()
+	if live, err := liveDesktopProcess(h); err != nil || !live {
+		return err
+	}
+
+	size := uint32(len(buf))
+	err = windows.QueryFullProcessImageName(h, 0, &buf[0], &size)
+	var gui, cli, own bool
+	if err == nil {
+		image := filepath.Clean(windows.UTF16ToString(buf[:size]))
+		gui, cli = strings.EqualFold(image, current.gui), strings.EqualFold(image, current.cli)
+		if !gui && !cli {
+			return nil
+		}
+		var other uint32
+		if err = windows.ProcessIdToSessionId(pid, &other); err == nil && session == other {
+			own, err = desktopProcessUser(h, sid)
+		}
+	}
+	// Token and image queries can race with teardown. Ignore the result,
+	// including a query error, only when this same handle proves exit.
+	if live, waitErr := liveDesktopProcess(h); waitErr != nil || !live {
+		return waitErr
+	}
+	if err != nil {
+		return err
+	}
+	if !own {
+		set.other = true
+	} else if gui {
+		set.gui = true
+		set.procs[pid] = h
+	} else if cli {
+		set.cli = true
+	}
+	return nil
+}
+
 func desktopStatus(exe string, requestQuit bool) (bool, error) {
+	use, err := scanDesktop(registeredDesktop{gui: exe}, requestQuit)
+	return use.gui, err
+}
+
+// For upgrades give visible windows time to save, then switch to a shorter
+// read-only wait for tray processes, Electron helpers and CLI launchers.
+func upgradeWindowStatus(exe string, requestQuit bool) (bool, error) {
+	use, err := scanDesktop(registeredDesktop{gui: exe}, requestQuit)
+	return use.visible, err
+}
+
+// Keep process handles through dispatch to guard against PID reuse. The CLI,
+// helpers in another session and other installations must never receive WM_CLOSE.
+func scanDesktop(current registeredDesktop, requestQuit bool) (desktopUse, error) {
 	var session uint32
 	if err := windows.ProcessIdToSessionId(uint32(os.Getpid()), &session); err != nil {
-		return false, err
+		return desktopUse{}, errDesktopStatus
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return false, err
+		return desktopUse{}, errDesktopStatus
 	}
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return false, err
+		return desktopUse{}, errDesktopStatus
 	}
 	defer windows.CloseHandle(snap)
 	group := &desktopWindows{procs: map[uint32]windows.Handle{}}
@@ -76,41 +169,28 @@ func desktopStatus(exe string, requestQuit bool) (bool, error) {
 	}()
 	var entry windows.ProcessEntry32
 	entry.Size = uint32(unsafe.Sizeof(entry))
-	name := filepath.Base(exe)
+	gui, cli := filepath.Base(current.gui), filepath.Base(current.cli)
 	buf := make([]uint16, 32768)
 	for err = windows.Process32First(snap, &entry); err == nil; err = windows.Process32Next(snap, &entry) {
-		if !strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), name) {
+		name := windows.UTF16ToString(entry.ExeFile[:])
+		if !strings.EqualFold(name, gui) && !strings.EqualFold(name, cli) {
 			continue
 		}
-		pid := entry.ProcessID
-		var other uint32
-		if windows.ProcessIdToSessionId(pid, &other) != nil || other != session {
-			continue
-		}
-		h, e := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
-		if e != nil {
-			continue
-		}
-		size := uint32(len(buf))
-		if windows.QueryFullProcessImageName(h, 0, &buf[0], &size) != nil ||
-			!strings.EqualFold(filepath.Clean(windows.UTF16ToString(buf[:size])), filepath.Clean(exe)) ||
-			!sameDesktopUser(h, user.User.Sid) {
-			windows.CloseHandle(h)
-			continue
-		}
-		group.procs[pid] = h
-		if !requestQuit {
-			return true, nil
+		if err := group.inspect(entry.ProcessID, session, user.User.Sid, current, buf); err != nil {
+			return desktopUse{}, errDesktopStatus
 		}
 	}
 	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
-		return false, err
+		return desktopUse{}, errDesktopStatus
 	}
-	if len(group.procs) == 0 {
-		return false, nil
+	if !group.gui {
+		return group.desktopUse, nil
 	}
 	if err := windows.EnumWindows(visitDesktopWindow, unsafe.Pointer(group)); err != nil {
-		return true, err
+		return desktopUse{}, errDesktopStatus
+	}
+	if !requestQuit {
+		return group.desktopUse, nil
 	}
 	for _, hwnd := range group.windows {
 		var pid uint32
@@ -121,14 +201,20 @@ func desktopStatus(exe string, requestQuit bool) (bool, error) {
 		if h == 0 {
 			continue
 		}
-		if status, err := windows.WaitForSingleObject(h, 0); err != nil || status != uint32(windows.WAIT_TIMEOUT) {
+		if live, err := liveDesktopProcess(h); err != nil {
+			return desktopUse{}, errDesktopStatus
+		} else if !live {
 			continue
 		}
 		if ok, _, err := desktopClose.Call(uintptr(hwnd), 0x0010, 0, 0); ok == 0 {
-			return true, err
-		} // WM_CLOSE
+			if errors.Is(err, windows.ERROR_INVALID_WINDOW_HANDLE) {
+				continue
+			}
+			if live, waitErr := liveDesktopProcess(h); waitErr == nil && !live {
+				continue
+			}
+			return group.desktopUse, errDesktopQuit
+		}
 	}
-	// No visible window may mean the app is minimized to the tray. The
-	// caller waits for a manual exit and times out without forcing one.
-	return true, nil
+	return group.desktopUse, nil
 }

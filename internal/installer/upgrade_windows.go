@@ -11,7 +11,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"orcabox/internal/schema"
@@ -49,45 +48,74 @@ func newerOrca(next, installed string) bool {
 	return false
 }
 
-// Look across sessions for files the update will replace. A different
-// installation or an unrelated executable with the same name must not
-// block this update. Only desktopStatus can request a normal window close.
-func orcaRunning(current registeredDesktop) (bool, error) {
-	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
-	if err != nil {
-		return false, err
+const upgradeIdleGrace = 2 * time.Second
+
+// Only the current login may be offered a normal window close. A CLI
+// launcher or a process in another session still blocks file replacement.
+func orcaRunning(current registeredDesktop) (desktopUse, error) {
+	return scanDesktop(current, false)
+}
+
+// Keep the retry category without asking a user who already quit the GUI
+// to quit it again when the actual blocker is a terminal or another login.
+type orcaBusyReason string
+
+func (r orcaBusyReason) Error() string { return string(r) }
+func (orcaBusyReason) Unwrap() error   { return errOrcaRunning }
+
+func (use desktopUse) blocked() error {
+	switch {
+	case use.other:
+		return orcaBusyReason("其他登录会话或账户正在使用同一份 Orca，请在对应会话中保存工作并退出 Orca 后继续")
+	case use.visible:
+		return errOrcaRunning
+	case use.cli:
+		return orcaBusyReason("Orca CLI 命令仍在运行，请等待命令执行完毕，或在对应终端中正常退出后继续")
+	case use.gui:
+		return orcaBusyReason("Orca 后台进程仍在运行，请稍后重试。如仍有托盘图标，请从托盘退出 Orca")
 	}
-	defer windows.CloseHandle(snap)
-	name := filepath.Base(current.gui)
-	buf := make([]uint16, 32768)
-	var entry windows.ProcessEntry32
-	entry.Size = uint32(unsafe.Sizeof(entry))
-	for err = windows.Process32First(snap, &entry); err == nil; err = windows.Process32Next(snap, &entry) {
-		if !strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), name) {
-			continue
-		}
-		h, openErr := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, entry.ProcessID)
-		if errors.Is(openErr, windows.ERROR_INVALID_PARAMETER) {
-			continue // already exited
-		}
-		if openErr != nil {
-			return false, openErr
-		}
-		size := uint32(len(buf))
-		queryErr := windows.QueryFullProcessImageName(h, 0, &buf[0], &size)
-		windows.CloseHandle(h)
-		if queryErr != nil {
-			return false, queryErr
-		}
-		image := filepath.Clean(windows.UTF16ToString(buf[:size]))
-		if strings.EqualFold(image, current.gui) || strings.EqualFold(image, current.cli) {
-			return true, nil
-		}
+	return nil
+}
+
+// Passive preflight for a user who has already exited Orca manually. The
+// UI's earlier scan can be stale by the time the install request arrives.
+func waitRegisteredIdle(ctx context.Context, dir, version string) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	if errors.Is(err, windows.ERROR_NO_MORE_FILES) {
-		return false, nil
+	current, err := findRegisteredDesktop(dir)
+	if err != nil || version == "" || current.version != version {
+		return errors.New("本机 Orca 已变化，请重新检查后再试")
 	}
-	return false, err
+	return waitForOrcaIdle(ctx, current, orcaRunning, upgradeIdleGrace, nil)
+}
+
+// A confirmed close is performed at most once and never during polling.
+// After the windows disappear, wait for the CLI and Electron helpers too.
+// Transient read failures during teardown must clear before proceeding.
+func waitForOrcaIdle(ctx context.Context, current registeredDesktop, inspect func(registeredDesktop) (desktopUse, error), grace time.Duration, quit func() error) error {
+	for {
+		request := false
+		err := pollDesktop(ctx, grace, func() (bool, error) {
+			use, err := inspect(current)
+			if err != nil {
+				return true, errDesktopStatus
+			}
+			if quit != nil && use.gui && !use.other {
+				request = true
+				return false, nil
+			}
+			reason := use.blocked()
+			return reason != nil, reason
+		})
+		if err != nil || !request {
+			return err
+		}
+		if err := quit(); err != nil {
+			return err
+		}
+		quit = nil
+	}
 }
 
 func RegisteredOrca(dir string, payload *schema.Payload) (*schema.RegisteredOrca, error) {
@@ -99,7 +127,7 @@ func RegisteredOrca(dir string, payload *schema.Payload) (*schema.RegisteredOrca
 	return &schema.RegisteredOrca{
 		Version:          current.version,
 		UpgradeAvailable: payload != nil && newerOrca(payload.Version, current.version) && signedOrcaVersion(current),
-		Running:          running || err != nil,
+		Running:          err == nil && running.gui && !running.other,
 	}, nil
 }
 
@@ -185,7 +213,7 @@ func safeUpdateFolders(dir, installDir string, dirs orcaUserDirs) bool {
 
 type upgradeSteps struct {
 	find     func(string) (registeredDesktop, error)
-	running  func(registeredDesktop) (bool, error)
+	running  func(registeredDesktop) (desktopUse, error)
 	activity desktopActivity
 	verify   func(registeredDesktop, string, string, *schema.Payload) error
 	backup   func(context.Context, string, schema.Progress) (string, error)
@@ -194,7 +222,7 @@ type upgradeSteps struct {
 
 func prepareRegisteredUpgrade(ctx context.Context, d *deployment, progress schema.Progress) error {
 	return planUpgrade(ctx, d, progress, upgradeSteps{
-		find: findUpgradeDesktop, running: orcaRunning, activity: desktopStatus, backup: backupOrcaData,
+		find: findUpgradeDesktop, running: orcaRunning, activity: upgradeWindowStatus, backup: backupOrcaData,
 		verify: verifyOrcaUpdate, apply: runOrcaUpdate,
 	})
 }
@@ -240,9 +268,8 @@ func planUpgrade(ctx context.Context, d *deployment, progress schema.Progress, o
 		return errors.New("本机 Orca 已变化，请重新检查后再试")
 	}
 	check := func(mayClose bool) (string, error) {
-		busy, err := ops.running(current)
-		if err != nil || busy && !mayClose {
-			return "", errOrcaRunning
+		if err := ctx.Err(); err != nil {
+			return "", err
 		}
 		setup, err := localPath(d.stage, pkg.Path)
 		if err != nil {
@@ -251,16 +278,19 @@ func planUpgrade(ctx context.Context, d *deployment, progress schema.Progress, o
 		if err := ops.verify(current, s.InstallDir, setup, pkg); err != nil {
 			return "", err
 		}
-		if busy {
-			// Only a confirmed request can reach here. Never close a window
-			// before the package and the existing installation are verified.
-			progress(63, "正在等待 Orca 正常退出", "请处理保存提示。如仍在托盘，请从 Orca 菜单退出")
-			if err := waitForDesktopExit(ctx, current.gui, ops.activity, 30*time.Second); err != nil {
-				return "", err
+		// Inspect after the potentially long signature and file hash checks.
+		// A reopened desktop at publication must never be closed again.
+		grace := upgradeIdleGrace
+		var quit func() error
+		if mayClose {
+			grace = 6 * time.Second
+			quit = func() error {
+				progress(63, "正在等待 Orca 正常退出", "请处理保存提示。如仍在托盘，请从 Orca 菜单退出")
+				return waitForDesktopExit(ctx, current.gui, ops.activity, 30*time.Second)
 			}
-			if busy, err := ops.running(current); err != nil || busy {
-				return "", errOrcaRunning
-			}
+		}
+		if err := waitForOrcaIdle(ctx, current, ops.running, grace, quit); err != nil {
+			return "", err
 		}
 		return setup, nil
 	}
