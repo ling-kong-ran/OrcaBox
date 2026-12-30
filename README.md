@@ -20,21 +20,13 @@
 
 ## 工作流程
 
-```mermaid
-flowchart LR
-    subgraph online["外网电脑 · OrcaBox-Packer"]
-        A["勾选 Orca + AI 助手"] --> B["附加团队技能与 MCP"]
-        B --> C["导出目标平台 ZIP"]
-    end
-
-    C -. "U盘 / 网闸传入内网" .-> D
-
-    subgraph offline["内网电脑 · OrcaBox-Installer"]
-        D["拖入 ZIP · 自动校验"] --> E["离线安装 / 原位升级"]
-        E --> F["配置内网模型网关"]
-        F --> G["一键启动 Orca 工作台"]
-    end
-```
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/pipeline.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/pipeline-light.svg" />
+    <img src="./assets/pipeline-light.svg" alt="OrcaBox 工作流程：外网打包、跨网传入、内网离线部署" width="100%" />
+  </picture>
+</div>
 
 ## 为什么用 OrcaBox
 

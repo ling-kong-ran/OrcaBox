@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-label="OrcaBox Workflow: Online Packaging, Air-Gap Transfer, Offline Deployment">
+  <defs>
+    <linearGradient id="lbg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="50%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#f1f5f9"/>
+    </linearGradient>
+    <linearGradient id="lIndigo" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="lEmerald" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-4%" y="-8%" width="108%" height="122%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+    <pattern id="ldot" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#cbd5e1" fill-opacity="0.55"/>
+    </pattern>
+    <clipPath id="lclip">
+      <rect width="1200" height="280" rx="16"/>
+    </clipPath>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      @keyframes flowDash {
+        0% { stroke-dashoffset: 24; }
+        100% { stroke-dashoffset: 0; }
+      }
+      .wire { stroke-dasharray: 6 6; animation: flowDash 1.5s linear infinite; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#lclip)">
+    <rect width="1200" height="280" fill="url(#lbg)"/>
+    <rect width="1200" height="280" fill="url(#ldot)"/>
+
+    <!-- STAGE 1: ONLINE PACKER -->
+    <g transform="translate(26, 26)" filter="url(#cardShadow)">
+      <rect x="0" y="0" width="376" height="228" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+      <rect x="16" y="0" width="344" height="3.5" rx="1.75" fill="#4f46e5"/>
+      <!-- Header -->
+      <rect x="18" y="18" width="96" height="24" rx="12" fill="#eef2ff" stroke="#c7d2fe"/>
+      <text x="66" y="34" text-anchor="middle" fill="#4338ca" font-size="11.5" font-weight="700" class="sans">01 · 外网打包</text>
+      <text x="358" y="34" text-anchor="end" fill="#6366f1" font-size="12" font-weight="700" class="mono">OrcaBox-Packer</text>
+
+      <!-- 3 crisp horizontal step rows -->
+      <g transform="translate(18, 56)">
+        <rect x="0" y="0" width="340" height="44" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+        <circle cx="22" cy="22" r="11" fill="#eef2ff"/>
+        <text x="22" y="26" text-anchor="middle" fill="#4f46e5" font-size="11" font-weight="700" class="mono">1</text>
+        <text x="44" y="20" fill="#0f172a" font-size="13" font-weight="700" class="sans">勾选 Orca 工作台与 AI 助手</text>
+        <text x="44" y="36" fill="#64748b" font-size="11" class="sans">按目标系统筛选 · 22 款内置配方</text>
+
+        <rect x="0" y="54" width="340" height="44" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+        <circle cx="22" cy="76" r="11" fill="#eef2ff"/>
+        <text x="22" y="80" text-anchor="middle" fill="#4f46e5" font-size="11" font-weight="700" class="mono">2</text>
+        <text x="44" y="74" fill="#0f172a" font-size="13" font-weight="700" class="sans">附加团队技能与 MCP 扩展</text>
+        <text x="44" y="90" fill="#64748b" font-size="11" class="sans">预置 SKILL.md · 本地 / npm / Python 工具</text>
+
+        <rect x="0" y="108" width="340" height="44" rx="10" fill="#eef2ff" fill-opacity="0.55" stroke="#c7d2fe"/>
+        <circle cx="22" cy="130" r="11" fill="#4f46e5"/>
+        <text x="22" y="134" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700" class="mono">3</text>
+        <text x="44" y="128" fill="#1e1b4b" font-size="13" font-weight="700" class="sans">导出目标平台 ZIP 离线包</text>
+        <text x="44" y="144" fill="#4338ca" font-size="11" class="sans">断点续传 · 写入逐文件 SHA-256 清单</text>
+      </g>
+    </g>
+
+    <!-- CONNECTOR 1 -> 2 -->
+    <line x1="404" y1="140" x2="462" y2="140" stroke="#6366f1" stroke-opacity="0.7" stroke-width="2.2" class="wire"/>
+    <path d="M 457 134 L 465 140 L 457 146" fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle r="4.5" fill="#4f46e5">
+      <animateMotion dur="2s" begin="-0.6s" repeatCount="indefinite" path="M 404 140 L 462 140"/>
+    </circle>
+
+    <!-- STAGE 2: AIR-GAP TRANSFER -->
+    <g transform="translate(468, 52)" filter="url(#cardShadow)">
+      <line x1="132" y1="-34" x2="132" y2="210" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="5 5"/>
+      <rect x="0" y="0" width="264" height="176" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+      <rect x="52" y="-12" width="160" height="24" rx="12" fill="#fffbeb" stroke="#fcd34d"/>
+      <text x="132" y="4" text-anchor="middle" fill="#b45309" font-size="11.5" font-weight="700" class="sans">物理隔离 · 跨网传入</text>
+
+      <!-- Bundle icon & labels -->
+      <rect x="20" y="28" width="224" height="54" rx="10" fill="#f0f9ff" stroke="#bae6fd"/>
+      <text x="132" y="51" text-anchor="middle" fill="#0369a1" font-size="13" font-weight="700" class="mono">OrcaBox-*.zip</text>
+      <text x="132" y="70" text-anchor="middle" fill="#0284c7" font-size="11" class="sans">无需手动解压 · U 盘或网闸传入</text>
+
+      <rect x="20" y="92" width="224" height="34" rx="9" fill="#f8fafc" stroke="#e2e8f0"/>
+      <text x="132" y="113" text-anchor="middle" fill="#334155" font-size="11.5" font-weight="600" class="mono">+ OrcaBox-Installer</text>
+
+      <rect x="20" y="134" width="224" height="28" rx="8" fill="#ecfdf5" stroke="#a7f3d0"/>
+      <text x="132" y="152" text-anchor="middle" fill="#047857" font-size="11" font-weight="700" class="mono">SHA-256 完整性校验</text>
+    </g>
+
+    <!-- CONNECTOR 2 -> 3 -->
+    <line x1="734" y1="140" x2="792" y2="140" stroke="#10b981" stroke-opacity="0.75" stroke-width="2.2" class="wire"/>
+    <path d="M 787 134 L 795 140 L 787 146" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle r="4.5" fill="#059669">
+      <animateMotion dur="2s" begin="-1.3s" repeatCount="indefinite" path="M 734 140 L 792 140"/>
+    </circle>
+
+    <!-- STAGE 3: OFFLINE INSTALLER -->
+    <g transform="translate(798, 26)" filter="url(#cardShadow)">
+      <rect x="0" y="0" width="376" height="228" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+      <rect x="16" y="0" width="344" height="3.5" rx="1.75" fill="#059669"/>
+      <!-- Header -->
+      <rect x="18" y="18" width="96" height="24" rx="12" fill="#ecfdf5" stroke="#a7f3d0"/>
+      <text x="66" y="34" text-anchor="middle" fill="#047857" font-size="11.5" font-weight="700" class="sans">02 · 内网安装</text>
+      <text x="358" y="34" text-anchor="end" fill="#059669" font-size="12" font-weight="700" class="mono">OrcaBox-Installer</text>
+
+      <!-- 3 crisp horizontal step rows -->
+      <g transform="translate(18, 56)">
+        <rect x="0" y="0" width="340" height="44" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+        <circle cx="22" cy="22" r="11" fill="#ecfdf5"/>
+        <text x="22" y="26" text-anchor="middle" fill="#059669" font-size="11" font-weight="700" class="mono">1</text>
+        <text x="44" y="20" fill="#0f172a" font-size="13" font-weight="700" class="sans">拖入 ZIP · 自动校验展开</text>
+        <text x="44" y="36" fill="#64748b" font-size="11" class="sans">支持原位升级已有 Orca · 自动打快照</text>
+
+        <rect x="0" y="54" width="340" height="44" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+        <circle cx="22" cy="76" r="11" fill="#ecfdf5"/>
+        <text x="22" y="80" text-anchor="middle" fill="#059669" font-size="11" font-weight="700" class="mono">2</text>
+        <text x="44" y="74" fill="#0f172a" font-size="13" font-weight="700" class="sans">统一配置内网模型网关</text>
+        <text x="44" y="90" fill="#64748b" font-size="11" class="sans">填一次网关与密钥 · 同步所有助手</text>
+
+        <rect x="0" y="108" width="340" height="44" rx="10" fill="#ecfdf5" fill-opacity="0.7" stroke="#a7f3d0"/>
+        <circle cx="22" cy="130" r="11" fill="#059669"/>
+        <text x="22" y="134" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700" class="mono">3</text>
+        <text x="44" y="128" fill="#064e3b" font-size="13" font-weight="700" class="sans">一键启动 Orca 工作台</text>
+        <text x="44" y="144" fill="#047857" font-size="11" class="sans">直接对话写代码 · 出问题随时一键回滚</text>
+      </g>
+    </g>
+
+    <rect x="0.75" y="0.75" width="1198.5" height="278.5" rx="15.5" fill="none" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+</svg>
