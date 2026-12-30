@@ -9,6 +9,10 @@ on:
         description: 'Release tag (for example v0.1.0)'
         required: true
         type: string
+      verify_only:
+        description: 'Build and test without signing, creating a tag or publishing'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,15 +27,38 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      sign: ${{ steps.mode.outputs.sign }}
     steps:
       - name: Check release tag
         run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.+-][a-zA-Z0-9._-]+)?$ ]]'
+      - name: Select the release policy
+        id: mode
+        env:
+          MODE: ${{ vars.SIGNPATH_ENABLED }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$VERIFY_ONLY" == true ]]; then
+            echo 'sign=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo 'Dispatch releases from the default branch.' >&2
+            exit 1
+          fi
+          case "$MODE" in
+            true) echo 'sign=true' >> "$GITHUB_OUTPUT" ;;
+            false|'') echo 'sign=false' >> "$GITHUB_OUTPUT" ;;
+            *) echo 'SIGNPATH_ENABLED must be true or false.' >&2; exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.x'
+          cache: false
       - run: go mod verify
       - run: go run ./scripts/build.go --all --version "$TAG"
       - name: Verify outputs
@@ -60,6 +87,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.x'
+          cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: orcabox
@@ -75,14 +103,22 @@ jobs:
             echo "$exe $actual"
             test "$actual" = "$TAG"
           done
+      - name: Validate Windows product metadata and signature checks
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-windows-release.ps1 -Tag $env:TAG -Directory dist
       - run: go vet ./...
       - run: go test -count=1 ./...
 
-  release:
-    needs: test
-    runs-on: ubuntu-latest
+  sign:
+    needs: [build, test]
+    if: needs.build.outputs.sign == 'true'
+    runs-on: windows-2025
+    environment: signpath
+    timeout-minutes: 75
     permissions:
-      contents: write
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,18 +127,120 @@ jobs:
         with:
           name: orcabox
           path: dist
-      - name: Verify release contents
+      - name: Check SignPath settings and tested inputs
+        id: input
+        shell: pwsh
+        env:
+          ORG_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          CONFIG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        run: |
+          if (!$env:ORG_ID -or !$env:PROJECT -or !$env:POLICY -or !$env:CONFIG -or $env:HAS_TOKEN -ne 'true') {
+            throw 'SignPath settings are incomplete. No unsigned fallback is allowed.'
+          }
+          ./scripts/verify-windows-release.ps1 -Tag $env:TAG -Directory dist
+      - name: Upload only the two unsigned Windows programs
+        id: unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-unsigned-${{ github.run_attempt }}
+          path: |
+            dist/OrcaBox-Packer-windows-amd64.exe
+            dist/OrcaBox-Installer-windows-amd64.exe
+          if-no-files-found: error
+          retention-days: 3
+      - name: Request SignPath Foundation signing and await approval
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.input.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+      - name: Validate signatures and compare with the tested executables
+        shell: pwsh
+        run: |
+          ./scripts/verify-windows-release.ps1 -Tag $env:TAG -Directory dist -SignedDirectory signed
+          foreach ($app in 'Packer', 'Installer') {
+            $version = & "./signed/OrcaBox-$app-windows-amd64.exe" --version
+            if ($LASTEXITCODE -ne 0 -or $version -cne $env:TAG) { throw "Unexpected $app version" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: signed
+        with:
+          name: windows-signed-${{ github.run_attempt }}
+          path: signed/
+          if-no-files-found: error
+          retention-days: 3
+    outputs:
+      artifact: ${{ steps.signed.outputs.artifact-id }}
+
+  release:
+    needs: [build, test, sign]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.test.result == 'success' &&
+      ((needs.build.outputs.sign == 'true' && needs.sign.result == 'success' && needs.sign.outputs.artifact != '') ||
+       (needs.build.outputs.sign == 'false' && needs.sign.result == 'skipped'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: orcabox
+          path: dist
+      - name: Download the verified signatures
+        if: needs.build.outputs.sign == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          merge-multiple: true
+          path: signed
+      - name: Verify release contents and produce final checksums
         working-directory: dist
+        env:
+          SIGNED: ${{ needs.build.outputs.sign }}
         run: |
           test "$(find . -type f | wc -l)" -eq 11
           sha256sum --check --strict SHA256SUMS.txt
+          if [[ "$SIGNED" == true ]]; then
+            test "$(find ../signed -type f | wc -l)" -eq 2
+            for app in Packer Installer; do
+              file="OrcaBox-$app-windows-amd64.exe"
+              cp "../signed/$file" "$file"
+            done
+            sha256sum OrcaBox-* > SHA256SUMS.txt
+          fi
+          test "$(wc -l < SHA256SUMS.txt)" -eq 10
+          sha256sum --check --strict SHA256SUMS.txt
       - name: Publish the tested binaries
+        if: ${{ !inputs.verify_only }}
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.build.outputs.sign }}
         run: |
-          notes=(--generate-notes)
+          policy="[Code signing policy]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/code-signing.md)"
+          status="$policy"
+          if [[ "$SIGNED" == true ]]; then
+            status="Windows 程序已通过 SignPath Foundation 签名和时间戳验证。$policy"
+          fi
+          notes=(--generate-notes --notes "$status")
           if [[ -f "docs/releases/$TAG.md" ]]; then
-            notes=(--notes-file "docs/releases/$TAG.md")
+            cp "docs/releases/$TAG.md" "$RUNNER_TEMP/release.md"
+            printf '\n\n%s\n' "$status" >> "$RUNNER_TEMP/release.md"
+            notes=(--notes-file "$RUNNER_TEMP/release.md")
           fi
           # A manual run may create a new tag, but never publish another commit under an existing tag.
           ref=$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -1 | cut -f1)

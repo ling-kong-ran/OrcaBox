@@ -28,7 +28,7 @@
 
 ## 核心亮点
 
-- **双端离线交付** — 外网 `OrcaBox-Packer` 按目标平台生成离线 ZIP，内网 `OrcaBox-Installer` 离线验签展开（不含模型权重，需接入内网模型网关或账号）。
+- **双端离线交付** — 外网 `OrcaBox-Packer` 按目标平台生成离线 ZIP，内网 `OrcaBox-Installer` 解压时逐个校验文件（不含模型权重，需接入内网模型网关或账号）。
 - **高速打包与断点续传** — 大文件支持 HTTP Range 续传与 4 段并行下载；npm 助手/MCP 共用缓存与 16 路并行拉取，禁用安装脚本，Python 使用预编译 Wheel。
 - **统一网关，无侵入同步** — 通过 [Orca 启动设置](https://orca.dev/docs/settings)统一注入 OpenAI / Anthropic 自定义网关与密钥，支持 `GET /models` 连通测试，**不改写**各助手个人配置。
 - **原位升级与一键回滚** — 逐载荷核对 SHA-256；Windows 自动验签原位升级已有 Orca 并保留数据；更新前自动打组件快照，随时回滚。
@@ -48,7 +48,11 @@
 2. **传入内网**：将 `OrcaBox-*.zip` 与对应平台的 `OrcaBox-Installer` 一起传入内网（无需手动解压）。
 3. **离线安装**：打开 `OrcaBox-Installer`（自动识别同目录 ZIP，支持拖放），按需填写内网模型网关与密钥，完成后点击「打开 Orca 工作台」即可（日后可用 `bin/OrcaBox-Start` 启动）。
 
-> **安全提示**：软件以本地浏览器打开带会话凭据的地址，**切勿分享该链接**；跨网传包请通过可信渠道核对整包 SHA-256 摘要，仅安装可信来源的包与扩展。
+如果 Windows 升级提示 Orca 仍被占用，请按提示退出相应窗口或终端，再点「已退出，继续安装」。在原任务中可保留已完成的校验和解压结果，每次最多等待 30 分钟。
+
+> **安全提示** 请勿分享本地浏览器中带会话凭据的地址。跨网传包请通过可信渠道核对整包 SHA-256 摘要，仅安装可信来源的包与扩展。
+
+[Code signing policy](docs/code-signing.md) · [隐私说明](docs/privacy.md) · [卸载指南](docs/uninstall.md) · [MIT 许可证](LICENSE)
 
 ---
 
@@ -84,7 +88,7 @@ go run ./cmd/online-packer
 go run ./cmd/offline-installer
 
 # 构建 5 平台发行包（产物及 SHA256SUMS.txt 输出至 dist/）
-go run ./scripts/build.go --all --version v0.1.0
+go run ./scripts/build.go --all --version v0.1.1
 
 # 本地离线测试
 go test ./... && go vet ./... && node --test web/tests/ui.test.mjs
@@ -101,7 +105,7 @@ go test ./... && go vet ./... && node --test web/tests/ui.test.mjs
 | `--admin` | 忽略分发版固化配置，以原始管理员模式启动 |
 | `--recipes-url <https>` | 仅打包端：指定受信任的自定义配方源 |
 
-完整离线包验签测试（PowerShell）：
+完整离线包校验测试（PowerShell）
 ```powershell
 $env:ORCABOX_FULL_ZIP = (Get-ChildItem .\packages\*full*.zip | Select-Object -First 1).FullName
 go test -v -count=1 ./integration
