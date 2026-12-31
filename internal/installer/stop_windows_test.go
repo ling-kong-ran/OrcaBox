@@ -96,7 +96,9 @@ func TestStopOrcaFixture(t *testing.T) {
 
 func stopFixtureApp(t *testing.T) registeredDesktop {
 	t.Helper()
-	root := t.TempDir()
+	// Process and file handles expose the full image path, even if TEMP
+	// names the same directory through an 8.3 alias on Windows.
+	root := physicalTempDir(t)
 	const name = "OrcaBoxStopTestSample.exe"
 	return registeredDesktop{gui: filepath.Join(root, name), cli: filepath.Join(root, "resources", "bin", name)}
 }

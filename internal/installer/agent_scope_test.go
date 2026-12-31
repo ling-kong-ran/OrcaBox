@@ -182,10 +182,17 @@ func TestSharedGatewayIgnoresBundleForNativeProfiles(t *testing.T) {
 			ctx := context.Background()
 			must(t, RefreshServiceCatalog(ctx, dir))
 			check("org/first")
-			backups, err := filepath.Glob(filepath.Join(home, "OrcaBox", "config-backups", "*", ".config", "opencode", "opencode.jsonc"))
+			// The fixture redirects both Windows app data roots and XDG.
+			// macOS still resolves its config directory below the isolated home.
+			config, err := os.UserConfigDir()
 			must(t, err)
-			if len(backups) != 1 || content(t, backups[0]) != original {
-				t.Fatal("original not backed up exactly once")
+			backups, err := filepath.Glob(filepath.Join(config, "OrcaBox", "config-backups", "*", ".config", "opencode", "opencode.jsonc"))
+			must(t, err)
+			if len(backups) != 1 {
+				t.Fatalf("expected one profile backup, found %d", len(backups))
+			}
+			if content(t, backups[0]) != original {
+				t.Fatal("profile backup did not preserve the original content")
 			}
 			second := "org/second"
 			must(t, UpdateService(ServiceConfig{InstallDir: dir, Model: &second}))
