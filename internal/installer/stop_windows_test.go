@@ -29,7 +29,7 @@ func TestStopOrcaFixture(t *testing.T) {
 		class := "STATIC"
 		style := uintptr(0x80000000) // WS_POPUP
 		switch mode {
-		case "visible", "tray", "saving":
+		case "visible", "tray", "saving", "saving-after-hide":
 			style |= 0x10000000 // WS_VISIBLE
 		case "minimized":
 			style |= 0x20000000 // WS_MINIMIZE, even without WS_VISIBLE
@@ -45,9 +45,9 @@ func TestStopOrcaFixture(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer desktopUser32.NewProc("DestroyWindow").Call(hwnd)
-		if mode == "tray" || mode == "saving" {
-			// Simulate the normal Electron close-to-tray lifecycle. This
-			// process intentionally remains alive after the last window hides.
+		if mode == "tray" || mode == "saving" || mode == "saving-after-hide" {
+			// Simulate both permanent close-to-tray and a transient hidden
+			// window while the desktop is processing a normal close.
 			must(t, os.WriteFile("ready", nil, 0600))
 			peek := desktopUser32.NewProc("PeekMessageW")
 			dispatch := desktopUser32.NewProc("DispatchMessageW")
@@ -61,7 +61,11 @@ func TestStopOrcaFixture(t *testing.T) {
 				}
 				if available, _, _ := peek.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 1); available != 0 {
 					if msg.id == 0x0010 {
-						if mode == "saving" {
+						if mode == "saving" || mode == "saving-after-hide" {
+							if mode == "saving-after-hide" {
+								show.Call(hwnd, 0)
+								time.Sleep(350 * time.Millisecond)
+							}
 							dispatch.Call(uintptr(unsafe.Pointer(&msg)))
 							time.Sleep(600 * time.Millisecond) // finishing persistence after window destruction
 							return

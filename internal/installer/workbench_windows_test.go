@@ -117,10 +117,20 @@ func TestWorkbenchRestartGuards(t *testing.T) {
 }
 
 func TestWorkbenchWaitsForGracefulShutdown(t *testing.T) {
+	t.Run("destroyed", func(t *testing.T) {
+		testGracefulShutdown(t, "saving", 50*time.Millisecond)
+	})
+	t.Run("hidden before destruction", func(t *testing.T) {
+		testGracefulShutdown(t, "saving-after-hide", 450*time.Millisecond)
+	})
+}
+
+func testGracefulShutdown(t *testing.T, mode string, grace time.Duration) {
+	t.Helper()
 	current := stopFixtureApp(t)
-	h := startStopFixture(t, current.gui, "saving")
+	h := startStopFixture(t, current.gui, mode)
 	var starts int
-	err := restartPinnedWorkbench(context.Background(), current.gui, time.Now(), 3*time.Second, 50*time.Millisecond, func() error {
+	err := restartPinnedWorkbench(context.Background(), current.gui, time.Now(), 3*time.Second, grace, func() error {
 		starts++
 		var code uint32
 		must(t, windows.GetExitCodeProcess(h, &code))

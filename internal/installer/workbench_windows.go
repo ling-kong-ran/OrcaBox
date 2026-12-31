@@ -230,14 +230,8 @@ func restartPinnedWorkbench(ctx context.Context, exe string, before time.Time, w
 		if err != nil {
 			return err
 		}
-		// A destroyed window can mean Orca is flushing its stores. Give
-		// that shutdown a full grace period. A window that merely hid in
-		// the tray can use the short background wait instead.
-		if !hasHiddenWindow(use.windows) {
-			grace = max(grace, windowTimeout)
-		}
 	}
-	err = pollDesktop(ctx, grace, func() (bool, error) {
+	waitForExit := func() (bool, error) {
 		state, err := check(false)
 		if err != nil {
 			return errors.Is(err, errDesktopStatus), err
@@ -249,7 +243,15 @@ func restartPinnedWorkbench(ctx context.Context, exe string, before time.Time, w
 			return true, errOrcaBackground
 		}
 		return false, nil
-	})
+	}
+	deadline := time.Now().Add(windowTimeout)
+	err = pollDesktop(ctx, grace, waitForExit)
+	// WM_CLOSE may hide a window just before destroying it. Only classify
+	// it as a tray window if it is still hidden after the short wait. When
+	// it is gone, allow the remaining shutdown time to flush user data.
+	if errors.Is(err, errOrcaBackground) && use.visible && grace < windowTimeout && !hasHiddenWindow(use.windows) {
+		err = pollDesktop(ctx, time.Until(deadline), waitForExit)
+	}
 	if errors.Is(err, errOrcaBackground) {
 		err = stopSelectedBackground(ctx, target, before, capture)
 		switch {
