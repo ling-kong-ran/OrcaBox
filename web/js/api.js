@@ -6,7 +6,7 @@ export async function api(route, data, method = data === undefined ? 'GET' : 'PO
   let res
   try {
     res = await fetch('/api/' + route, {
-      method, cache: 'no-store', signal, keepalive: route === 'system/cancel-pick' || route === 'gateway',
+      method, cache: 'no-store', signal, keepalive: route === 'system/cancel-pick' || route === 'gateway' || route === 'guide/dismiss',
       headers: data === undefined ? {} : {'Content-Type': 'application/json'},
       body: JSON.stringify(data)
     })

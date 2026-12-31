@@ -22,12 +22,12 @@ type desktopUse struct {
 	gui, cli bool // same login and installation
 	other    bool // same installation in another session or under another user
 	visible  bool
+	windows  []windows.HWND // only the windows eligible for a normal close
 }
 
 type desktopWindows struct {
 	desktopUse
-	procs   map[uint32]windows.Handle
-	windows []windows.HWND
+	procs map[uint32]windows.Handle
 }
 
 func collectDesktopWindow(hwnd windows.HWND, data unsafe.Pointer) uintptr {
@@ -134,7 +134,7 @@ func (set *desktopWindows) inspect(pid, session uint32, sid *windows.SID, curren
 }
 
 func desktopStatus(exe string, requestQuit bool) (bool, error) {
-	use, err := scanDesktop(registeredDesktop{gui: exe}, requestQuit)
+	use, err := inspectDesktopWindows(registeredDesktop{gui: exe}, requestQuit, captureWorkbench)
 	return use.gui, err
 }
 
@@ -145,28 +145,29 @@ func upgradeWindowStatus(exe string, requestQuit bool) (bool, error) {
 	return use.visible, err
 }
 
-// Keep process handles through dispatch to guard against PID reuse. The CLI,
-// helpers in another session and other installations must never receive WM_CLOSE.
-func scanDesktop(current registeredDesktop, requestQuit bool) (desktopUse, error) {
+func (set *desktopWindows) close() {
+	for _, h := range set.procs {
+		windows.CloseHandle(h)
+	}
+}
+
+// The caller owns the returned read-only handles. Never address an action
+// by a bare PID obtained from a stale snapshot.
+func captureDesktopProcesses(current registeredDesktop) (*desktopWindows, error) {
 	var session uint32
 	if err := windows.ProcessIdToSessionId(uint32(os.Getpid()), &session); err != nil {
-		return desktopUse{}, errDesktopStatus
+		return nil, errDesktopStatus
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return desktopUse{}, errDesktopStatus
+		return nil, errDesktopStatus
 	}
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return desktopUse{}, errDesktopStatus
+		return nil, errDesktopStatus
 	}
 	defer windows.CloseHandle(snap)
 	group := &desktopWindows{procs: map[uint32]windows.Handle{}}
-	defer func() {
-		for _, h := range group.procs {
-			windows.CloseHandle(h)
-		}
-	}()
 	var entry windows.ProcessEntry32
 	entry.Size = uint32(unsafe.Sizeof(entry))
 	gui, cli := filepath.Base(current.gui), filepath.Base(current.cli)
@@ -177,12 +178,31 @@ func scanDesktop(current registeredDesktop, requestQuit bool) (desktopUse, error
 			continue
 		}
 		if err := group.inspect(entry.ProcessID, session, user.User.Sid, current, buf); err != nil {
-			return desktopUse{}, errDesktopStatus
+			group.close()
+			return nil, errDesktopStatus
 		}
 	}
 	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
-		return desktopUse{}, errDesktopStatus
+		group.close()
+		return nil, errDesktopStatus
 	}
+	return group, nil
+}
+
+type desktopCapture func(registeredDesktop) (*desktopWindows, error)
+
+func scanDesktop(current registeredDesktop, requestQuit bool) (desktopUse, error) {
+	return inspectDesktopWindows(current, requestQuit, captureDesktopProcesses)
+}
+
+// Keep process handles through dispatch to guard against PID reuse. The CLI,
+// helpers in another session and other installations must never receive WM_CLOSE.
+func inspectDesktopWindows(current registeredDesktop, requestQuit bool, capture desktopCapture) (desktopUse, error) {
+	group, err := capture(current)
+	if err != nil {
+		return desktopUse{}, err
+	}
+	defer group.close()
 	if !group.gui {
 		return group.desktopUse, nil
 	}

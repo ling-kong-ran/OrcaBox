@@ -28,6 +28,9 @@ import (
 
 type serviceReply struct {
 	Gateway           string        `json:"gateway"`
+	Model             string        `json:"model"`
+	Models            []string      `json:"models"`
+	CatalogReady      bool          `json:"catalogReady"`
 	HasPendingService bool          `json:"hasPendingService"`
 	State             *schema.State `json:"detectedState"`
 	Message           string        `json:"message"`
@@ -38,7 +41,9 @@ type serviceReply struct {
 // profile exists in this process's view of the installation and credentials.
 func installerSession(t *testing.T, profile string) func(string, any, int) serviceReply {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// A session can span multiple catalog updates and their on-disk backups.
+	// Keep the loopback test deadline outside the gateway's own 12s timeout.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestGatewayHTTP$", "--", "gateway-fixture", profile)
 	cmd.Dir, cmd.Stderr = profile, os.Stderr
@@ -66,7 +71,7 @@ func installerSession(t *testing.T, profile string) func(string, any, int) servi
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := &http.Client{Jar: jar, Transport: &http.Transport{}, Timeout: 8 * time.Second,
+	client := &http.Client{Jar: jar, Transport: &http.Transport{}, Timeout: 30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	t.Cleanup(client.CloseIdleConnections)
 	call := func(route string, data any, status int) serviceReply {
@@ -238,7 +243,7 @@ func TestGatewayHTTP(t *testing.T) {
 			http.Error(w, "upstream-private "+r.Header.Get("Authorization"), http.StatusUnauthorized)
 			return
 		}
-		io.WriteString(w, `{"data":[{"id":"upstream-private"}]}`)
+		io.WriteString(w, `{"data":[{"id":"team/标准名","description":"upstream-private"},{"id":"team/标准名"},{"id":"<upstream-private>"}]}`)
 	}))
 	t.Cleanup(gateway.Close)
 	call := installerSession(t, profile)
@@ -285,8 +290,21 @@ func TestGatewayHTTP(t *testing.T) {
 	if loaded := again("bootstrap", nil, 200); loaded.Gateway != first || !loaded.HasPendingService || loaded.State != nil {
 		t.Fatal("did not preserve a valid pending service across sessions")
 	}
-	again("gateway/test", config("", first, ""), 200)
+	models := again("gateway/test", config("", first, ""), 200)
+	if len(models.Models) != 1 || models.Models[0] != "team/标准名" {
+		t.Fatal("invalid, duplicated or truncated model list")
+	}
 	expectProbe("/first", keyA)
+	selectModel := config("", first, "")
+	selectModel["model"] = models.Models[0]
+	if saved := again("gateway", selectModel, 200); saved.Model != "team/标准名" || len(requests) != 0 {
+		t.Fatal("saving a model lost the pending service or contacted the gateway")
+	}
+	if saved := call("bootstrap", nil, 200); saved.Model != "team/标准名" {
+		t.Fatal("missing selected model on reload")
+	}
+	selectModel["gateway"] = second
+	again("gateway", selectModel, 400)
 	again("gateway", config("", second, keyB), 200)
 	call("gateway/test", config("", first, ""), 400)
 	call("gateway/test", config("", first, keyA), 200)
@@ -308,6 +326,9 @@ func TestGatewayHTTP(t *testing.T) {
 	call("launch", map[string]any{"installDir": other, "restart": true}, 400)
 	call("launch", map[string]any{"installDir": current, "restart": true, "pid": 42}, 400)
 	call("launch", map[string]any{"installDir": current, "restart": "yes"}, 400)
+	call("launch", map[string]any{"installDir": current, "stopOrcaBackground": true}, 400)
+	call("launch", map[string]any{"installDir": other, "restart": true, "stopOrcaBackground": true}, 400)
+	call("launch", map[string]any{"installDir": current, "restart": true, "stopOrcaBackground": true, "confirmedAt": 123}, 400)
 	// No ZIP or installation task is involved. A saved key is never returned
 	// to the UI, even when another directory has a valid installation record.
 	expectState(call("gateway", config(current, first, keyA), 200), first)

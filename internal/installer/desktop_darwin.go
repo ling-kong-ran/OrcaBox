@@ -42,4 +42,4 @@ func preparePlatform(parent context.Context, stage string, pkg *schema.Payload) 
 	return nil
 }
 
-func activatePlatform(*schema.State) error { return nil }
+func activatePlatform(*schema.State, schema.Progress) error { return nil }

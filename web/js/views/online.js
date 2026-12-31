@@ -1,5 +1,6 @@
 import {api} from '../api.js'
-import {app, current, observe, packTypes, platform, publish, systems} from '../store.js'
+import {app, current, observe, packCatalog as catalog, packTypes, platform, publish, publishCatalog, systems} from '../store.js'
+import {defaultSelection} from '../ui/agents.js'
 import {$, html, icon, options} from '../ui/html.js'
 import {busy, pathField, report, toast} from '../ui/controls.js'
 import {modal} from '../ui/modal.js'
@@ -7,24 +8,15 @@ import {cacheSize, packRequest, pendingInfo, pendingPack, resumeLabel} from '../
 import {personalExtras} from './extensions.js'
 import {startTask} from './progress.js'
 
-// Only the presentation of the featured cards is local. Availability and
-// download rules always come from the application's current catalog.
-const marks = new Map([
-  ['claude-code', ['CL', 'amber', '分析长文档、梳理代码，分步完成复杂任务']],
-  ['codex', ['CX', 'slate', 'OpenAI 编程助手，编写代码、审查改动并修复问题']],
-  ['pi', ['PI', 'purple', '轻量开源助手，可按工作习惯自由组合工具与技能']],
-  ['opencode', ['OC', 'mint', '支持多种模型，适合接入团队自建的模型服务']],
-  ['antigravity', ['AG', 'blue', 'Google 编程助手，协助规划、编写与检查代码']],
-  ['deepseek-harness', ['DS', 'sky', 'DeepSeek 官方助手，用自然语言处理开发任务']]
-])
-
 export function packer(root) {
   let target = Object.hasOwn(systems, platform(app)) ? platform(app) : 'windows/amd64'
   let packType = 'full', outputDir = app.defaultOutputDir
-  let catalog, request = 0, expanded = false, chatOnly = false
-  const selected = new Set(['claude-code', 'pi'])
+  let request = 0, expanded = false, chatOnly = false
+  let selectionKey, selected = new Set()
   const supported = a => !a.platforms?.length || a.platforms.includes(target.split('/')[0])
   const available = a => a.available && supported(a)
+  const included = a => selected.has(a.id) && available(a)
+  const activeAgents = () => catalog?.agents.filter(included) || []
 
   root.className = 'canvas'
   root.innerHTML = html`
@@ -98,21 +90,21 @@ export function packer(root) {
     const extOnly = packType === 'update-ext'
     const agentsOnly = packType === 'update-agents'
     const extras = app.extras?.length || 0
-    const names = (catalog?.agents || []).filter(a => selected.has(a.id)).map(a => a.name)
+    const names = activeAgents().map(a => a.name)
     const count = app.admin ? current().extraIds?.length || 0 : 0
     const empty = !!app.admin && !count && !extras
     const text = names.length > 2 ? names.slice(0, 2).join('、') + ` 等 ${names.length} 个助手` : names.join('、')
     const summary = find('.summary strong')
 
     find('h1').textContent = extOnly ? '生成扩展更新包' : '选择 AI 助手并下载离线包'
-    find('.hero p').textContent = extOnly ? '仅更新技能与 MCP，保留已安装的 Orca 和 AI 助手。'
-      : agentsOnly ? '仅更新 Orca 和 AI 助手，保留已有的技能和 MCP。'
+    find('.hero p').textContent = extOnly ? '仅更新扩展，保留已安装的 Orca 和 AI 助手。'
+      : agentsOnly ? '仅更新 Orca 和 AI 助手，保留已有扩展。'
       : '选择需要的助手，生成离线安装包或更新包，带入内网即可安装。'
     find('.selector').hidden = extOnly
     find('.ext-only').hidden = !extOnly
-    find('.ext-only p').textContent = app.admin ? `当前方案已启用 ${count} 项内置扩展，也可以添加个人扩展。` : '可在此添加个人技能或 MCP。'
+    find('.ext-only p').textContent = app.admin ? `当前方案已启用 ${count} 项内置扩展，也可以添加个人扩展。` : '可在此添加个人扩展。'
     find('.extras').hidden = agentsOnly
-    if (extOnly) summary.textContent = empty ? '请先添加技能或 MCP' : `技能与 MCP · ${extras} 项个人扩展`
+    if (extOnly) summary.textContent = empty ? '请先添加扩展' : `${app.admin ? count + ' 项团队扩展 · ' : ''}${extras} 项个人扩展`
     else summary.textContent = (text ? `已选 ${text}` : '请至少选择一个助手') + (extras && !agentsOnly ? ` · ${extras} 项个人扩展` : '')
     summary.title = extOnly ? '' : names.join('、')
     find('.summary p').textContent = systems[target] + ' · ' + packTypes[packType]
@@ -121,13 +113,12 @@ export function packer(root) {
   }
 
   function card(a) {
-    const active = selected.has(a.id)
+    const active = included(a)
     const ready = available(a)
     const edit = !a.available && app.admin && !a.carrier
-    const [code, tone, desc] = marks.get(a.id) || [
-      a.name.replace(/[^a-z0-9]/ig, '').slice(0, 2).toUpperCase() || 'AI', 'slate',
-      a.chat ? '可在 Orca 中直接进行图形对话' : '可从 Orca 打开终端使用'
-    ]
+    const code = a.card?.mark || a.name.replace(/[^a-z0-9]/ig, '').slice(0, 2).toUpperCase() || 'AI'
+    const tone = a.card?.tone || 'slate'
+    const desc = a.card?.description || (a.chat ? '可在 Orca 中直接进行图形对话' : '可从 Orca 打开终端使用')
     const unavailable = a.reason === '暂缺离线配方' ? '暂不支持离线打包' : a.reason
     const reason = !supported(a) ? '暂不支持所选电脑系统' : unavailable || '暂不支持离线打包'
     return html`<button class="agent" data-id="${a.id}" aria-pressed="${active}"
@@ -148,7 +139,7 @@ export function packer(root) {
     const query = search.value.trim().toLowerCase()
     const list = catalog.agents.filter(a => expanded
       ? (!chatOnly || a.chat) && (a.name + ' ' + a.id).toLowerCase().includes(query)
-      : a.featured || selected.has(a.id))
+      : a.featured || included(a))
     grid.innerHTML = list.length ? list.map(card).join('') : html`<p class="empty">没有匹配的助手，请更换名称或筛选条件。</p>`
     find('.toolbar').hidden = !expanded
     toggle.setAttribute('aria-expanded', expanded)
@@ -157,13 +148,24 @@ export function packer(root) {
     const source = time.getFullYear() > 2000 ? `上次同步 ${time.toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'})}` : '内置目录'
     find('.catalog-info span').textContent = expanded ? `共 ${list.length} 个匹配结果`
       : `${source} · ${catalog.agents.filter(available).length} 个可打包`
-    report(find('.notice'), catalog.warning)
+    const skipped = selected.size - activeAgents().length
+    const warning = skipped ? `有 ${skipped} 个助手在当前系统或目录中不可用，已跳过。` : ''
+    report(find('.notice'), [warning, catalog.warning].filter(Boolean).join(' '))
   }
 
   function reconcile() {
     if (!catalog) return renderSummary()
-    const valid = new Set(catalog.agents.filter(available).map(a => a.id))
-    for (const id of selected) if (!valid.has(id)) selected.delete(id)
+    // Only a new preset changes the user's picks. A refresh or a platform
+    // switch merely filters them against the currently available recipes.
+    const defaults = (app.admin ? current() : app).defaultAgentIds || []
+    const key = JSON.stringify([app.admin?.activeId, defaults])
+    if (selectionKey !== key) {
+      selectionKey = key
+      selected = new Set(defaultSelection(catalog.agents, defaults))
+      expanded = chatOnly = false
+      search.value = ''
+      filters.forEach((button, index) => button.setAttribute('aria-pressed', index === 0))
+    }
     renderGrid()
     renderSummary()
   }
@@ -173,8 +175,7 @@ export function packer(root) {
     const data = await api(manual ? 'catalog/sync' : 'catalog', manual ? {} : undefined)
     if (id !== request) return
     if (!catalog || manual || data.syncedAt !== catalog.syncedAt || data.warning !== catalog.warning) {
-      catalog = data
-      reconcile()
+      publishCatalog(data)
     }
     if (manual) {
       toast(data.warning || `已同步 ${data.agents.length} 个助手`)
@@ -196,9 +197,9 @@ export function packer(root) {
       <label class="field">npm 包名<input name="package" required placeholder="@scope/tool" spellcheck="false"></label>
       <label class="field">启动命令<input name="command" required value="${agent.command || ''}" placeholder="tool" spellcheck="false"></label>`,
       '保存', async data => {
-        catalog = await api('catalog/recipe', {id: agent.id, package: data.package.trim(), command: data.command.trim()})
+        const updated = await api('catalog/recipe', {id: agent.id, package: data.package.trim(), command: data.command.trim()})
         ++request
-        reconcile()
+        publishCatalog(updated)
         toast('已保存打包信息')
       })
   }
@@ -209,7 +210,7 @@ export function packer(root) {
         <select name="packType">${options({
           full: '完整离线安装包（首次部署或整体更新）',
           'update-agents': '助手更新包（仅 Orca 与 AI 助手）',
-          'update-ext': '扩展更新包（仅技能与 MCP）'
+          'update-ext': '扩展更新包（仅扩展）'
         }, packType)}</select>
       </label>
       <label class="field">目标电脑系统
@@ -224,9 +225,7 @@ export function packer(root) {
         packType = data.packType
         target = data.system
         outputDir = data.outputDir.trim()
-        const before = selected.size
         reconcile()
-        if (before > selected.size) toast('已取消选择不支持此系统的助手')
       })
     const clear = $('.link', form)
     clear.addEventListener('click', () => {
@@ -295,12 +294,12 @@ export function packer(root) {
   pack.addEventListener('click', () => {
     if (!outputDir) return packOptions()
     const [targetOS, targetArch] = target.split('/')
-    startTask('pack', {packType, targetOS, targetArch, outputDir, agentIds: packType === 'update-ext' ? [] : [...selected]})
+    startTask('pack', {packType, targetOS, targetArch, outputDir, agentIds: packType === 'update-ext' ? [] : activeAgents().map(a => a.id)})
   })
 
   personalExtras(find('.extras'))
   observe(renderPending)
-  observe(renderSummary)
+  observe(reconcile)
   load().catch(error => {
     grid.innerHTML = html`<p class="empty">${error.message}</p>`
   })

@@ -85,6 +85,17 @@ func TestFullRoundTrip(t *testing.T) {
 	if err != nil || before == nil || before.CanRollback || len(before.Agents) != len(m.Agents) {
 		t.Fatal("first installation", err)
 	}
+	if len(before.ServiceAgentIDs) != len(m.Agents) {
+		t.Fatal("service scope did not follow the full ZIP")
+	}
+	for i, a := range m.Agents {
+		if before.ServiceAgentIDs[i] != a.ID || before.Agents[i].ID != a.ID {
+			t.Fatal("installation does not match the ZIP", a.ID)
+		}
+		if _, err := os.Stat(filepath.Join(dir, a.Path, a.Entry)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Logf("installed %d files, %d agents, Orca %s", len(m.Files), len(before.Agents), before.Orca.Version)
 	if err = installer.Install(ctx, schema.InstallRequest{Isolated: true, ZipPath: delta(t), InstallDir: dir}, nil); err != nil {
 		t.Fatal(err)

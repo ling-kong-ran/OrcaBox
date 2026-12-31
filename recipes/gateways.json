@@ -1,0 +1,1983 @@
+{
+  "claude-code": {
+    "launchCatalogFlag": "--settings",
+    "model": "$model",
+    "files": [
+      {
+        "path": ".claude/settings.json",
+        "launchSelection": true,
+        "homeEnv": "CLAUDE_CONFIG_DIR",
+        "settings": {
+          "env": {
+            "ANTHROPIC_BASE_URL": "$anthropic",
+            "ANTHROPIC_AUTH_TOKEN": "$key",
+            "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
+            "ANTHROPIC_API_KEY": null,
+            "ANTHROPIC_CUSTOM_HEADERS": null,
+            "CLAUDE_CODE_OAUTH_TOKEN": null,
+            "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR": null,
+            "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR": null,
+            "CLAUDE_CODE_USE_BEDROCK": null,
+            "CLAUDE_CODE_USE_VERTEX": null,
+            "CLAUDE_CODE_USE_FOUNDRY": null,
+            "CLAUDE_CODE_USE_AWS": null,
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+          }
+        },
+        "selection": {
+          "model": "$model",
+          "env": {
+            "ANTHROPIC_MODEL": "$model",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": "$model",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": "$model",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "$model"
+          }
+        },
+        "reset": {
+          "model": null,
+          "env": {
+            "ANTHROPIC_MODEL": null,
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": null,
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": null,
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": null
+          }
+        },
+        "catalog": [
+          {
+            "path": [
+              "availableModels"
+            ],
+            "launch": true,
+            "value": {
+              "$each": "$id"
+            }
+          },
+          {
+            "path": [
+              "modelPicker"
+            ],
+            "launch": true,
+            "value": {
+              "replaceBuiltInOptions": true,
+              "options": {
+                "$each": {
+                  "model": "$id",
+                  "label": "$id"
+                }
+              }
+            }
+          },
+          {
+            "path": [
+              "env",
+              "CLAUDE_CODE_DISABLE_1M_CONTEXT"
+            ],
+            "value": "1"
+          }
+        ]
+      }
+    ],
+    "environment": {
+      "ANTHROPIC_BASE_URL": "$anthropic",
+      "ANTHROPIC_AUTH_TOKEN": "$key",
+      "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
+      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+      "CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"
+    }
+  },
+  "pi": {
+    "model": "$qualified",
+    "needsModel": true,
+    "files": [
+      {
+        "path": ".pi/agent/auth.json",
+        "homeEnv": "PI_CODING_AGENT_DIR",
+        "conflicts": [
+          [
+            "orcabox"
+          ]
+        ]
+      },
+      {
+        "path": ".pi/agent/models.json",
+        "homeEnv": "PI_CODING_AGENT_DIR",
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "orcabox"
+            ],
+            "legacyProvider": true,
+            "useSelection": true,
+            "value": {
+              "baseUrl": "$openai",
+              "api": "openai-completions",
+              "apiKey": "$literalKey",
+              "models": {
+                "$each": {
+                  "id": "$id",
+                  "name": "$id"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "path": ".pi/agent/settings.json",
+        "homeEnv": "PI_CODING_AGENT_DIR",
+        "pairedReset": true,
+        "selection": {
+          "defaultProvider": "orcabox",
+          "defaultModel": "$model"
+        },
+        "reset": {
+          "defaultProvider": null,
+          "defaultModel": null
+        }
+      }
+    ],
+    "environment": {
+      "PI_OFFLINE": "1"
+    }
+  },
+  "codex": {
+    "model": "$model",
+    "files": [
+      {
+        "path": ".codex/orcabox-models.json",
+        "homeEnv": "CODEX_HOME",
+        "catalog": [
+          {
+            "path": [
+              "models"
+            ],
+            "value": {
+              "$each": {
+                "slug": "$id",
+                "display_name": "$id",
+                "description": "",
+                "supported_reasoning_levels": [],
+                "shell_type": "shell_command",
+                "visibility": "list",
+                "supported_in_api": true,
+                "priority": "$priority",
+                "base_instructions": "You are a coding assistant. Follow the user's instructions and verify your work.",
+                "supports_reasoning_summaries": false,
+                "support_verbosity": false,
+                "truncation_policy": {
+                  "mode": "tokens",
+                  "limit": 10000
+                },
+                "support_parallel_tool_calls": false,
+                "experimental_supported_tools": [],
+                "input_modalities": [
+                  "text"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "path": ".codex/config.toml",
+        "homeEnv": "CODEX_HOME",
+        "conflicts": [
+          [
+            "model_providers",
+            "orcabox",
+            "auth"
+          ],
+          [
+            "model_providers",
+            "orcabox",
+            "aws"
+          ],
+          [
+            "model_providers",
+            "orcabox",
+            "http_headers"
+          ],
+          [
+            "model_providers",
+            "orcabox",
+            "env_http_headers"
+          ],
+          [
+            "model_providers",
+            "orcabox",
+            "query_params"
+          ]
+        ],
+        "settings": {
+          "model_provider": "orcabox",
+          "model_providers": {
+            "orcabox": {
+              "name": "OrcaBox",
+              "base_url": "$openai",
+              "experimental_bearer_token": "$key",
+              "wire_api": "responses",
+              "requires_openai_auth": false,
+              "env_key": null
+            }
+          }
+        },
+        "selection": {
+          "model": "$model"
+        },
+        "reset": {
+          "model": null
+        },
+        "catalog": [
+          {
+            "path": [
+              "model_catalog_json"
+            ],
+            "value": {
+              "$homePath": ".codex/orcabox-models.json"
+            }
+          }
+        ]
+      }
+    ],
+    "environment": {
+      "CODEX_DISABLE_UPDATE_CHECK": "1"
+    }
+  },
+  "opencode": {
+    "model": "$qualified",
+    "rejectEnv": [
+      "OPENCODE_CONFIG",
+      "OPENCODE_CONFIG_CONTENT",
+      "OPENCODE_CONFIG_DIR"
+    ],
+    "environment": {
+      "ORCABOX_API_KEY": "$key",
+      "OPENCODE_DISABLE_FREE_MODELS": "1"
+    },
+    "files": [
+      {
+        "path": ".config/opencode/opencode.json",
+        "alternate": ".config/opencode/opencode.jsonc",
+        "conflicts": [
+          [
+            "provider"
+          ],
+          [
+            "disabled_providers"
+          ],
+          [
+            "enabled_providers"
+          ]
+        ],
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "orcabox"
+            ],
+            "value": {
+              "name": "OrcaBox",
+              "env": [
+                "ORCABOX_API_KEY"
+              ],
+              "package": "@opencode/ai/providers/openai-compatible",
+              "settings": {
+                "baseURL": "$openai"
+              },
+              "models": {
+                "$byKey": {
+                  "name": "$id"
+                }
+              }
+            }
+          },
+          {
+            "path": [
+              "policies"
+            ],
+            "mergeBy": "action",
+            "value": [
+              {
+                "action": "provider.use",
+                "resource": "*",
+                "effect": "deny"
+              },
+              {
+                "action": "provider.use",
+                "resource": "orcabox",
+                "effect": "allow"
+              }
+            ]
+          }
+        ],
+        "selection": {
+          "model": "$qualified"
+        },
+        "reset": {
+          "model": null
+        }
+      }
+    ],
+    "needsModel": true,
+    "catalogOnly": true,
+    "launchKey": true
+  },
+  "kilocode": {
+    "model": "$qualified",
+    "rejectEnv": [
+      "KILO_CONFIG",
+      "KILO_CONFIG_CONTENT",
+      "KILO_CONFIG_DIR"
+    ],
+    "environment": {
+      "ORCABOX_API_KEY": "$key"
+    },
+    "files": [
+      {
+        "path": ".config/kilo/kilo.jsonc",
+        "alternate": ".config/kilo/kilo.json",
+        "conflicts": [
+          [
+            "disabled_providers"
+          ]
+        ],
+        "catalog": [
+          {
+            "path": [
+              "provider",
+              "orcabox"
+            ],
+            "value": {
+              "name": "OrcaBox",
+              "npm": "@ai-sdk/openai-compatible",
+              "options": {
+                "baseURL": "$openai",
+                "apiKey": "{env:ORCABOX_API_KEY}"
+              },
+              "models": {
+                "$byKey": {
+                  "name": "$id"
+                }
+              }
+            }
+          },
+          {
+            "path": [
+              "enabled_providers"
+            ],
+            "value": [
+              "orcabox"
+            ]
+          }
+        ],
+        "selection": {
+          "model": "$qualified"
+        },
+        "reset": {
+          "model": null
+        }
+      }
+    ],
+    "needsModel": true,
+    "catalogOnly": true,
+    "launchKey": true
+  },
+  "qwen-code": {
+    "model": "$model",
+    "partial": true,
+    "files": [
+      {
+        "path": ".qwen/settings.json",
+        "catalog": [
+          {
+            "path": [
+              "modelProviders",
+              "openai"
+            ],
+            "value": {
+              "$each": {
+                "id": "$id",
+                "name": "$id",
+                "baseUrl": "$openai",
+                "envKey": "ORCABOX_API_KEY"
+              }
+            }
+          },
+          {
+            "path": [
+              "env",
+              "ORCABOX_API_KEY"
+            ],
+            "value": "$key"
+          }
+        ],
+        "selection": {
+          "security": {
+            "auth": {
+              "selectedType": "openai"
+            }
+          },
+          "model": {
+            "name": "$model"
+          }
+        },
+        "reset": {
+          "model": {
+            "name": null
+          }
+        }
+      }
+    ],
+    "needsModel": true,
+    "catalogOnly": true
+  },
+  "codebuddy": {
+    "model": "$model",
+    "files": [
+      {
+        "path": ".codebuddy/models.json",
+        "catalog": [
+          {
+            "path": [
+              "models"
+            ],
+            "value": {
+              "$each": {
+                "id": "$id",
+                "name": "$id",
+                "vendor": "OpenAI",
+                "url": "$completions",
+                "apiKey": "$key"
+              }
+            }
+          },
+          {
+            "path": [
+              "availableModels"
+            ],
+            "value": {
+              "$each": "$id"
+            }
+          }
+        ]
+      },
+      {
+        "path": ".codebuddy/settings.json",
+        "selection": {
+          "model": "$model"
+        },
+        "reset": {
+          "model": null
+        }
+      }
+    ],
+    "needsModel": true,
+    "catalogOnly": true
+  },
+  "copilot": {
+    "model": "$qualifiedLocal",
+    "useAlias": true,
+    "keyPrefix": "m_",
+    "partial": true,
+    "rejectEnv": [
+      "COPILOT_PROVIDERS_CONFIG"
+    ],
+    "files": [
+      {
+        "path": ".copilot/providers.json",
+        "homeEnv": "COPILOT_HOME",
+        "catalog": [
+          {
+            "path": [
+              "providers"
+            ],
+            "value": [
+              {
+                "name": "orcabox",
+                "type": "openai",
+                "baseUrl": "$openai",
+                "wireApi": "completions",
+                "apiKey": "$key"
+              }
+            ]
+          },
+          {
+            "path": [
+              "models"
+            ],
+            "value": {
+              "$each": {
+                "provider": "orcabox",
+                "id": "$localID",
+                "wireModel": "$id",
+                "name": "$id"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "path": ".copilot/settings.json",
+        "homeEnv": "COPILOT_HOME",
+        "selection": {
+          "model": "$qualifiedLocal"
+        },
+        "reset": {
+          "model": null
+        }
+      }
+    ],
+    "needsModel": true,
+    "catalogOnly": true
+  },
+  "droid": {
+    "model": "$local",
+    "useAlias": true,
+    "keyPrefix": "custom:orcabox-",
+    "partial": true,
+    "files": [
+      {
+        "path": ".factory/settings.json",
+        "catalog": [
+          {
+            "path": [
+              "customModels"
+            ],
+            "value": {
+              "$each": {
+                "id": "$localID",
+                "model": "$id",
+                "displayName": "$id",
+                "baseUrl": "$openai",
+                "provider": "generic-chat-completion-api",
+                "apiKey": "$key"
+              }
+            }
+          }
+        ],
+        "selection": {
+          "model": "$local"
+        },
+        "reset": {
+          "model": null
+        }
+      }
+    ],
+    "needsModel": true,
+    "catalogOnly": true
+  },
+  "grok": {
+    "model": "$local",
+    "keyPrefix": "orcabox_",
+    "useAlias": true,
+    "environment": {
+      "ORCABOX_API_KEY": "$key"
+    },
+    "files": [
+      {
+        "path": ".grok/config.toml",
+        "homeEnv": "GROK_HOME",
+        "conflicts": [
+          [
+            "models",
+            "extra_headers"
+          ],
+          [
+            "models",
+            "env_http_headers"
+          ],
+          [
+            "models",
+            "auth_provider_command"
+          ]
+        ],
+        "catalog": [
+          {
+            "path": [
+              "model"
+            ],
+            "value": {
+              "$byKey": {
+                "model": "$id",
+                "name": "$id",
+                "base_url": "$openai",
+                "api_backend": "chat_completions",
+                "env_key": "ORCABOX_API_KEY"
+              }
+            }
+          },
+          {
+            "path": [
+              "models",
+              "allowed_models"
+            ],
+            "value": {
+              "$each": "$localID"
+            }
+          }
+        ],
+        "selection": {
+          "models": {
+            "default": "$local"
+          }
+        },
+        "reset": {
+          "models": {
+            "default": null
+          }
+        }
+      }
+    ],
+    "needsModel": true,
+    "catalogOnly": true,
+    "launchKey": true
+  },
+  "kimi": {
+    "model": "$local",
+    "keyPrefix": "orcabox/",
+    "partial": true,
+    "files": [
+      {
+        "path": ".kimi-code/config.toml",
+        "homeEnv": "KIMI_CODE_HOME",
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "orcabox"
+            ],
+            "value": {
+              "type": "openai",
+              "base_url": "$openai",
+              "api_key": "$key"
+            }
+          },
+          {
+            "path": [
+              "models"
+            ],
+            "value": {
+              "$byKey": {
+                "provider": "orcabox",
+                "model": "$id",
+                "max_context_size": 8192
+              }
+            }
+          }
+        ],
+        "selection": {
+          "default_model": "$local"
+        },
+        "reset": {
+          "default_model": null
+        }
+      }
+    ],
+    "needsModel": true,
+    "catalogOnly": true
+  },
+  "omp": {
+    "model": "$qualified",
+    "partial": true,
+    "files": [
+      {
+        "path": ".omp/agent/models.yml",
+        "alternate": ".omp/agent/models.yaml",
+        "homeEnv": "PI_CODING_AGENT_DIR",
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "orcabox"
+            ],
+            "value": {
+              "api": "openai-completions",
+              "baseUrl": "$openai",
+              "apiKey": "$literalKey",
+              "models": {
+                "$each": {
+                  "id": "$id",
+                  "name": "$id"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "path": ".omp/agent/config.yml",
+        "alternate": ".omp/agent/config.yaml",
+        "homeEnv": "PI_CODING_AGENT_DIR",
+        "catalog": [
+          {
+            "path": [
+              "enabledModels"
+            ],
+            "value": {
+              "$each": "$qualifiedID"
+            }
+          }
+        ],
+        "selection": {
+          "modelRoles": {
+            "default": "$qualified"
+          }
+        },
+        "reset": {
+          "modelRoles": {
+            "default": null
+          }
+        }
+      }
+    ],
+    "needsModel": true,
+    "catalogOnly": true
+  },
+  "minimax-code": {
+    "model": "$local",
+    "keyPrefix": "custom_provider:orcabox/",
+    "partial": true,
+    "rejectEnv": [
+      "MINIMAX_DATA_DIR",
+      "MAVIS_DATA_DIR"
+    ],
+    "files": [
+      {
+        "path": ".minimax/config.yaml",
+        "catalog": [
+          {
+            "path": [
+              "custom_provider",
+              "orcabox"
+            ],
+            "value": {
+              "kind": "custom",
+              "name": "OrcaBox",
+              "enabled": true,
+              "api": "openai-completions",
+              "options": {
+                "baseURL": "$openai",
+                "apiKey": "$key",
+                "authMode": "api-key"
+              },
+              "models": {
+                "$byID": {
+                  "id": "$id",
+                  "name": "$id",
+                  "enabled": true
+                }
+              }
+            }
+          }
+        ],
+        "selection": {
+          "defaultModel": "$local"
+        },
+        "reset": {
+          "defaultModel": null
+        }
+      }
+    ],
+    "needsModel": true,
+    "catalogOnly": true
+  },
+  "hermes": {
+    "model": "$model",
+    "partial": true,
+    "files": [
+      {
+        "path": ".hermes/config.yaml",
+        "homeEnv": "HERMES_HOME",
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "orcabox"
+            ],
+            "value": {
+              "api": "$openai",
+              "api_key": "$key",
+              "transport": "openai_chat",
+              "discover_models": false,
+              "models": {
+                "$each": "$id"
+              }
+            }
+          }
+        ],
+        "pairedReset": true,
+        "selection": {
+          "model": {
+            "provider": "custom:orcabox",
+            "default": "$model"
+          }
+        },
+        "reset": {
+          "model": {
+            "provider": null,
+            "default": null
+          }
+        }
+      }
+    ],
+    "needsModel": true,
+    "catalogOnly": true
+  },
+  "aider": {
+    "model": "$local",
+    "partial": true,
+    "keyPrefix": "openai/",
+    "environment": {
+      "OPENAI_API_BASE": "$openai",
+      "OPENAI_BASE_URL": "$openai",
+      "OPENAI_API_KEY": "$key",
+      "PYTHONUTF8": "1",
+      "LITELLM_LOCAL_MODEL_COST_MAP": "True",
+      "AIDER_CHECK_UPDATE": "false"
+    },
+    "files": [
+      {
+        "path": ".aider/orcabox-models.json",
+        "rootMap": true,
+        "catalog": [
+          {
+            "path": [
+              "items"
+            ],
+            "value": {
+              "$byKey": {
+                "mode": "chat",
+                "litellm_provider": "openai"
+              }
+            }
+          }
+        ],
+        "preserve": true
+      },
+      {
+        "path": ".aider.conf.yml",
+        "settings": {
+          "openai-api-base": "$openai",
+          "openai-api-key": "$key"
+        },
+        "selection": {
+          "model": "$local",
+          "weak-model": "$local",
+          "editor-model": "$local"
+        },
+        "reset": {
+          "model": null,
+          "weak-model": null,
+          "editor-model": null
+        },
+        "catalog": [
+          {
+            "path": [
+              "model-metadata-file"
+            ],
+            "value": {
+              "$homePath": ".aider/orcabox-models.json"
+            }
+          }
+        ],
+        "preserve": true
+      }
+    ]
+  },
+  "autohand": {
+    "model": "$model",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "rejectEnv": [
+      "AUTOHAND_CONFIG"
+    ],
+    "files": [
+      {
+        "path": ".autohand/config.json",
+        "homeEnv": "AUTOHAND_HOME",
+        "alternates": [
+          ".autohand/config.toml",
+          ".autohand/config.yaml",
+          ".autohand/config.yml"
+        ],
+        "exclusive": true,
+        "catalog": [
+          {
+            "path": [
+              "customProviders",
+              "orcabox"
+            ],
+            "value": {
+              "id": "orcabox",
+              "displayName": "OrcaBox",
+              "apiFormat": "openai-compatible",
+              "baseUrl": "$openai",
+              "apiKey": "$key",
+              "apiKeyRequired": true,
+              "model": "$primary",
+              "models": {
+                "$each": {
+                  "id": "$id",
+                  "label": "$id"
+                }
+              }
+            }
+          }
+        ],
+        "selection": {
+          "provider": "custom:orcabox"
+        },
+        "reset": {
+          "provider": null
+        },
+        "preserve": true
+      }
+    ],
+    "requiresAccount": true
+  },
+  "mimo-code": {
+    "model": "$qualified",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "rejectEnv": [
+      "MIMOCODE_HOME",
+      "MIMOCODE_CONFIG",
+      "MIMOCODE_CONFIG_CONTENT",
+      "MIMOCODE_CONFIG_DIR"
+    ],
+    "files": [
+      {
+        "path": ".config/mimocode/mimocode.jsonc",
+        "xdg": true,
+        "alternates": [
+          ".config/mimocode/mimocode.json",
+          ".config/mimocode/config.json"
+        ],
+        "catalog": [
+          {
+            "path": [
+              "provider",
+              "orcabox"
+            ],
+            "value": {
+              "name": "OrcaBox",
+              "npm": "@ai-sdk/openai-compatible",
+              "options": {
+                "baseURL": "$openai",
+                "apiKey": "$key"
+              },
+              "models": {
+                "$byID": {
+                  "name": "$id"
+                }
+              }
+            }
+          }
+        ],
+        "selection": {
+          "model": "$qualified"
+        },
+        "reset": {
+          "model": null
+        },
+        "preserve": true
+      }
+    ]
+  },
+  "command-code": {
+    "model": "$qualified",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "launchKey": true,
+    "environment": {
+      "ORCABOX_API_KEY": "$key"
+    },
+    "files": [
+      {
+        "path": ".commandcode/providers.json",
+        "catalog": [
+          {
+            "path": [
+              "provider",
+              "orcabox"
+            ],
+            "value": {
+              "name": "OrcaBox",
+              "api": "openai-completions",
+              "baseURL": "$openai",
+              "apiKey": "$ORCABOX_API_KEY",
+              "models": {
+                "$byID": {}
+              }
+            }
+          }
+        ],
+        "preserve": true
+      },
+      {
+        "path": ".commandcode/config.json",
+        "selection": {
+          "model": "$qualified"
+        },
+        "reset": {
+          "model": null
+        },
+        "catalog": [
+          {
+            "path": [
+              "localOnly"
+            ],
+            "value": true,
+            "whenSelected": true
+          }
+        ],
+        "preserve": true
+      }
+    ],
+    "requiresAccount": true
+  },
+  "ante": {
+    "model": "$model",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "launchKey": true,
+    "environment": {
+      "ORCABOX_API_KEY": "$key"
+    },
+    "files": [
+      {
+        "path": ".ante/catalog.json",
+        "homeEnv": "ANTE_HOME",
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "orcabox"
+            ],
+            "value": {
+              "base_url": "$openai",
+              "wire_style": "OpenAiCompatible",
+              "credential": "env:ORCABOX_API_KEY",
+              "preferred_models": {
+                "$each": {
+                  "id": "$id",
+                  "supported_efforts": []
+                }
+              }
+            }
+          }
+        ],
+        "preserve": true
+      },
+      {
+        "path": ".ante/settings.json",
+        "homeEnv": "ANTE_HOME",
+        "selection": {
+          "provider": "orcabox",
+          "model": "$model",
+          "providers": {
+            "orcabox": {
+              "model": "$model"
+            }
+          }
+        },
+        "reset": {
+          "provider": null,
+          "model": null,
+          "providers": {
+            "orcabox": {
+              "model": null
+            }
+          }
+        },
+        "preserve": true
+      }
+    ]
+  },
+  "prime-agent": {
+    "model": "$qualified",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "launchKey": true,
+    "environment": {
+      "ORCABOX_API_KEY": "$key"
+    },
+    "files": [
+      {
+        "path": ".prime/agent/auth.json",
+        "homeEnv": "PRIME_AGENT_CODING_AGENT_DIR",
+        "conflicts": [
+          [
+            "orcabox"
+          ]
+        ],
+        "preserve": true
+      },
+      {
+        "path": ".prime/agent/models.json",
+        "homeEnv": "PRIME_AGENT_CODING_AGENT_DIR",
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "orcabox"
+            ],
+            "value": {
+              "baseUrl": "$openai",
+              "api": "openai-completions",
+              "apiKey": "ORCABOX_API_KEY",
+              "models": {
+                "$each": {
+                  "id": "$id",
+                  "name": "$id"
+                }
+              }
+            }
+          }
+        ],
+        "preserve": true
+      },
+      {
+        "path": ".prime/agent/settings.json",
+        "homeEnv": "PRIME_AGENT_CODING_AGENT_DIR",
+        "pairedReset": true,
+        "selection": {
+          "defaultProvider": "orcabox",
+          "defaultModel": "$model"
+        },
+        "reset": {
+          "defaultProvider": null,
+          "defaultModel": null
+        },
+        "preserve": true
+      }
+    ]
+  },
+  "zcode": {
+    "model": "$model",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "rejectEnv": [
+      "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE",
+      "ZCODE_DATA_BASE_DIR"
+    ],
+    "files": [
+      {
+        "path": ".zcode/v2/provider_config.json",
+        "defaults": {
+          "schemaVersion": 1,
+          "config": {
+            "modelConfigRules": {
+              "providerModelRules": [],
+              "manualProviderModelRules": []
+            }
+          }
+        },
+        "catalog": [
+          {
+            "path": [
+              "config",
+              "providerConfigRules",
+              "providerRules"
+            ],
+            "value": [
+              {
+                "providerId": "orcabox",
+                "providerName": "OrcaBox",
+                "config": {
+                  "group": "standard-personal",
+                  "access": {
+                    "type": "api-key",
+                    "apiKey": "$key"
+                  },
+                  "api": {
+                    "type": "openai-chat-completions",
+                    "baseUrl": "$openai"
+                  },
+                  "personalModelIds": {
+                    "$each": "$id"
+                  }
+                }
+              }
+            ],
+            "mergeBy": "providerId"
+          }
+        ],
+        "selection": {
+          "config": {
+            "defaultModelSelection": {
+              "providerId": "orcabox",
+              "modelId": "$model"
+            }
+          }
+        },
+        "reset": {
+          "config": {
+            "defaultModelSelection": {
+              "providerId": null,
+              "modelId": null
+            }
+          }
+        },
+        "preserve": true
+      }
+    ]
+  },
+  "jcode": {
+    "model": "$model",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "launchKey": true,
+    "environment": {
+      "ORCABOX_API_KEY": "$key"
+    },
+    "files": [
+      {
+        "path": ".jcode/config.toml",
+        "homeEnv": "JCODE_HOME",
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "orcabox"
+            ],
+            "value": {
+              "type": "openai-compatible",
+              "base_url": "$openai",
+              "auth": "bearer",
+              "api_key_env": "ORCABOX_API_KEY",
+              "requires_api_key": true,
+              "default_model": "$primary",
+              "models": {
+                "$each": {
+                  "id": "$id"
+                }
+              }
+            }
+          }
+        ],
+        "selection": {
+          "provider": {
+            "default_provider": "orcabox",
+            "default_model": "$model"
+          }
+        },
+        "reset": {
+          "provider": {
+            "default_provider": null,
+            "default_model": null
+          }
+        },
+        "preserve": true
+      }
+    ]
+  },
+  "openclaude": {
+    "model": "$model",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "rejectEnv": [
+      "OPENCLAUDE_CONFIG_DIR"
+    ],
+    "modelDelimiters": ",;",
+    "files": [
+      {
+        "path": ".openclaude.json",
+        "alternate": ".openclaude/.config.json",
+        "catalog": [
+          {
+            "path": [
+              "providerProfiles"
+            ],
+            "value": [
+              {
+                "id": "orcabox",
+                "name": "OrcaBox",
+                "provider": "openai",
+                "apiKey": "$key",
+                "baseUrl": "$openai",
+                "apiFormat": "chat_completions",
+                "model": {
+                  "$join": ","
+                }
+              }
+            ],
+            "selectedFirst": true,
+            "mergeBy": "id"
+          }
+        ],
+        "selection": {
+          "activeProviderProfileId": "orcabox",
+          "providerProfileModelPickerMode": "profile"
+        },
+        "reset": {
+          "activeProviderProfileId": null,
+          "providerProfileModelPickerMode": null
+        },
+        "preserve": true
+      }
+    ]
+  },
+  "cline": {
+    "model": "$model",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "rejectEnv": [
+      "CLINE_DATA_DIR",
+      "CLINE_DIR"
+    ],
+    "files": [
+      {
+        "path": ".cline/data/settings/providers.json",
+        "defaults": {
+          "version": 1,
+          "modes": {}
+        },
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "orcabox"
+            ],
+            "value": {
+              "settings": {
+                "provider": "orcabox",
+                "protocol": "openai-chat",
+                "client": "openai-compatible",
+                "baseUrl": "$openai",
+                "apiKey": "$key",
+                "model": "$primary"
+              },
+              "tokenSource": "manual"
+            },
+            "updatedAt": "updatedAt"
+          }
+        ],
+        "selection": {
+          "lastUsedProvider": "orcabox"
+        },
+        "reset": {
+          "lastUsedProvider": null
+        },
+        "preserve": true
+      },
+      {
+        "path": ".cline/data/settings/models.json",
+        "defaults": {
+          "version": 1
+        },
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "orcabox"
+            ],
+            "value": {
+              "provider": {
+                "name": "OrcaBox",
+                "baseUrl": "$openai",
+                "protocol": "openai-chat",
+                "client": "openai-compatible",
+                "defaultModelId": "$primary"
+              },
+              "models": {
+                "$byID": {
+                  "id": "$id",
+                  "name": "$id"
+                }
+              }
+            }
+          }
+        ],
+        "preserve": true
+      }
+    ]
+  },
+  "crush": {
+    "model": "$qualified",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "launchKey": true,
+    "environment": {
+      "ORCABOX_API_KEY": "$key"
+    },
+    "rejectEnv": [
+      "CRUSH_GLOBAL_CONFIG"
+    ],
+    "files": [
+      {
+        "path": ".config/crush/crush.json",
+        "xdg": true,
+        "alternate": ".config/crush/.crush.json",
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "orcabox"
+            ],
+            "value": {
+              "id": "orcabox",
+              "name": "OrcaBox",
+              "type": "openai-compat",
+              "base_url": "$openai",
+              "api_key": "$ORCABOX_API_KEY",
+              "models": {
+                "$each": {
+                  "id": "$id",
+                  "name": "$id"
+                }
+              }
+            }
+          }
+        ],
+        "selection": {
+          "models": {
+            "large": {
+              "provider": "orcabox",
+              "model": "$model"
+            },
+            "small": {
+              "provider": "orcabox",
+              "model": "$model"
+            }
+          }
+        },
+        "reset": {
+          "models": {
+            "large": {
+              "provider": null,
+              "model": null
+            },
+            "small": {
+              "provider": null,
+              "model": null
+            }
+          }
+        },
+        "preserve": true
+      }
+    ]
+  },
+  "goose": {
+    "model": "$model",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "launchKey": true,
+    "environment": {
+      "ORCABOX_API_KEY": "$key"
+    },
+    "rejectEnv": [
+      "GOOSE_PATH_ROOT"
+    ],
+    "files": [
+      {
+        "path": ".config/goose/custom_providers/custom_orcabox.json",
+        "windowsPath": "Block/goose/config/custom_providers/custom_orcabox.json",
+        "settings": {
+          "name": "custom_orcabox",
+          "engine": "openai",
+          "display_name": "OrcaBox",
+          "base_url": "$completions",
+          "api_key_env": "ORCABOX_API_KEY",
+          "dynamic_models": false,
+          "requires_auth": true
+        },
+        "catalog": [
+          {
+            "path": [
+              "models"
+            ],
+            "value": {
+              "$each": {
+                "name": "$id"
+              }
+            }
+          }
+        ],
+        "preserve": true
+      },
+      {
+        "path": ".config/goose/config.yaml",
+        "windowsPath": "Block/goose/config/config.yaml",
+        "catalog": [
+          {
+            "path": [
+              "providers",
+              "custom_orcabox"
+            ],
+            "value": {
+              "enabled": true,
+              "configured": true,
+              "model": "$primary"
+            }
+          }
+        ],
+        "selection": {
+          "active_provider": "custom_orcabox"
+        },
+        "reset": {
+          "active_provider": null
+        },
+        "preserve": true
+      }
+    ]
+  },
+  "continue": {
+    "model": "$local",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "keyPrefix": "OrcaBox/",
+    "files": [
+      {
+        "path": ".continue/config.yaml",
+        "homeEnv": "CONTINUE_GLOBAL_DIR",
+        "defaults": {
+          "name": "OrcaBox",
+          "version": "1.0.0",
+          "schema": "v1"
+        },
+        "catalog": [
+          {
+            "path": [
+              "models"
+            ],
+            "value": {
+              "$each": {
+                "name": "$localID",
+                "provider": "openai",
+                "apiBase": "$openai",
+                "apiKey": "$key",
+                "model": "$id",
+                "roles": [
+                  "chat",
+                  "edit",
+                  "apply"
+                ]
+              }
+            },
+            "mergeBy": "name",
+            "mergePrefix": "OrcaBox/",
+            "selectedFirst": true,
+            "prepend": true
+          }
+        ],
+        "preserve": true
+      }
+    ]
+  },
+  "mistral-vibe": {
+    "model": "$local",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "keyPrefix": "orcabox/",
+    "environment": {
+      "ORCABOX_API_KEY": "$key"
+    },
+    "files": [
+      {
+        "path": ".vibe/.env",
+        "homeEnv": "VIBE_HOME",
+        "settings": {
+          "ORCABOX_API_KEY": "$key"
+        }
+      },
+      {
+        "path": ".vibe/config.toml",
+        "homeEnv": "VIBE_HOME",
+        "catalog": [
+          {
+            "path": [
+              "providers"
+            ],
+            "value": [
+              {
+                "name": "orcabox",
+                "api_base": "$openai",
+                "api_key_env_var": "ORCABOX_API_KEY"
+              }
+            ],
+            "mergeBy": "name"
+          },
+          {
+            "path": [
+              "models"
+            ],
+            "value": {
+              "$each": {
+                "name": "$id",
+                "provider": "orcabox",
+                "alias": "$localID"
+              }
+            },
+            "mergeBy": "provider"
+          }
+        ],
+        "selection": {
+          "active_model": "$local"
+        },
+        "reset": {
+          "active_model": null
+        },
+        "preserve": true
+      }
+    ]
+  },
+  "reasonix": {
+    "model": "$qualified",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "files": [
+      {
+        "path": ".reasonix/.env",
+        "homeEnv": "REASONIX_HOME",
+        "windowsPath": "reasonix/.env",
+        "settings": {
+          "ORCABOX_API_KEY": "$key"
+        }
+      },
+      {
+        "path": ".reasonix/config.toml",
+        "homeEnv": "REASONIX_HOME",
+        "windowsPath": "reasonix/config.toml",
+        "catalog": [
+          {
+            "path": [
+              "providers"
+            ],
+            "value": [
+              {
+                "name": "orcabox",
+                "kind": "openai",
+                "base_url": "$openai",
+                "models": {
+                  "$each": "$id"
+                },
+                "default": "$primary",
+                "api_key_env": "ORCABOX_API_KEY"
+              }
+            ],
+            "mergeBy": "name"
+          }
+        ],
+        "selection": {
+          "default_model": "$qualified"
+        },
+        "reset": {
+          "default_model": null
+        },
+        "preserve": true
+      }
+    ]
+  },
+  "openclaw": {
+    "model": "$qualified",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "keyPrefix": "orcabox/",
+    "rejectEnv": [
+      "OPENCLAW_CONFIG_PATH",
+      "OPENCLAW_HOME"
+    ],
+    "files": [
+      {
+        "path": ".openclaw/openclaw.json",
+        "homeEnv": "OPENCLAW_STATE_DIR",
+        "defaults": {
+          "models": {
+            "mode": "merge"
+          }
+        },
+        "catalog": [
+          {
+            "path": [
+              "models",
+              "providers",
+              "orcabox"
+            ],
+            "value": {
+              "baseUrl": "$openai",
+              "apiKey": "$key",
+              "api": "openai-completions",
+              "models": {
+                "$each": {
+                  "id": "$id",
+                  "name": "$id"
+                }
+              }
+            }
+          },
+          {
+            "path": [
+              "agents",
+              "defaults",
+              "models"
+            ],
+            "value": {
+              "$byKey": {}
+            },
+            "mergePrefix": "orcabox/"
+          },
+          {
+            "path": [
+              "agents",
+              "defaults",
+              "modelPolicy",
+              "allow"
+            ],
+            "value": {
+              "$each": "$qualifiedID"
+            }
+          }
+        ],
+        "selection": {
+          "agents": {
+            "defaults": {
+              "model": {
+                "primary": "$qualified"
+              }
+            }
+          }
+        },
+        "reset": {
+          "agents": {
+            "defaults": {
+              "model": {
+                "primary": null
+              }
+            }
+          }
+        },
+        "json5": true,
+        "scalarSelection": [
+          "agents",
+          "defaults",
+          "model",
+          "primary"
+        ],
+        "preserve": true
+      }
+    ]
+  },
+  "deepseek-harness": {
+    "model": "$model",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "files": [
+      {
+        "path": ".dsh/.credentials.yaml",
+        "homeEnv": "DSH_HOME",
+        "defaults": {
+          "version": 1
+        },
+        "settings": {
+          "refs": {
+            "ORCABOX_API_KEY": "$key"
+          }
+        },
+        "conflicts": [
+          [
+            "records",
+            "llm-pi-ai/orcabox"
+          ]
+        ],
+        "preserve": true
+      },
+      {
+        "path": ".dsh/cordis.patch.yml",
+        "homeEnv": "DSH_HOME",
+        "rootList": true,
+        "catalog": [
+          {
+            "path": [
+              "items"
+            ],
+            "value": [
+              {
+                "insert": [
+                  {
+                    "id": "llm-pi-ai-orcabox",
+                    "name": "@deepseek-ai/dsh-llm-pi-ai/provider",
+                    "config": {
+                      "provider": "orcabox",
+                      "displayName": "OrcaBox",
+                      "apiKeyEnv": "ORCABOX_API_KEY",
+                      "api": "openai-completions",
+                      "baseURL": "$openai",
+                      "models": {
+                        "$each": {
+                          "id": "$id"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "mergeBy": "id",
+            "insertBy": "insert",
+            "selectedRows": [
+              {
+                "id": "agent-default-model",
+                "config": {
+                  "provider": "orcabox",
+                  "model": "$model"
+                }
+              },
+              {
+                "id": "auxiliary-model",
+                "config": {
+                  "model": {
+                    "provider": "orcabox",
+                    "model": "$model"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "environment": {
+      "ORCABOX_API_KEY": "$key"
+    },
+    "launchKey": true
+  },
+  "freebuff": {
+    "model": "$model",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "launchKey": true,
+    "environment": {
+      "ORCABOX_API_KEY": "$key"
+    },
+    "modelLimit": 256,
+    "baseLimit": 2048,
+    "secureRemote": true,
+    "lock": ".config/freebuff/byok/connections.lock",
+    "keyPrefix": "OrcaBox/",
+    "rejectEnv": [
+      "FREEBUFF_CONFIG_DIR",
+      "FREEBUFF_BYOK_CONFIG_DIR"
+    ],
+    "files": [
+      {
+        "path": ".config/freebuff/byok/connections.json",
+        "rootList": true,
+        "catalog": [
+          {
+            "path": [
+              "items"
+            ],
+            "value": {
+              "$each": {
+                "name": "$localID",
+                "provider": "openai-compatible",
+                "baseUrl": "$openai",
+                "model": "$id",
+                "credentialRef": "env:ORCABOX_API_KEY"
+              }
+            },
+            "mergeBy": "name",
+            "mergePrefix": "OrcaBox/",
+            "records": {
+              "key": "model",
+              "id": "id",
+              "revision": "revision",
+              "created": "createdAt",
+              "updated": "updatedAt",
+              "reference": [
+                "id",
+                "revision",
+                "provider",
+                "model"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "path": ".config/manicode/settings.json",
+        "catalog": [
+          {
+            "path": [
+              "byokConnection"
+            ],
+            "value": "$reference",
+            "whenSelected": true
+          }
+        ],
+        "preserve": true
+      }
+    ],
+    "labelLimit": 256
+  },
+  "antigravity": {
+    "model": "$local",
+    "needsModel": true,
+    "catalogOnly": true,
+    "partial": true,
+    "api": {
+      "name": "generateContent",
+      "match": {
+        "supported_endpoint_types": [
+          "gemini",
+          "generateContent"
+        ],
+        "supportedGenerationMethods": [
+          "streamGenerateContent"
+        ]
+      }
+    },
+    "keyPrefix": "gemini-api://models/",
+    "modelLimit": 492,
+    "launchKey": true,
+    "environment": {
+      "GOOGLE_GEMINI_BASE_URL": "$anthropic",
+      "GEMINI_API_KEY": "$key"
+    },
+    "files": [
+      {
+        "path": ".gemini/antigravity-cli/settings.json",
+        "catalog": [
+          {
+            "path": [
+              "customModelsConfig",
+              "customModels"
+            ],
+            "value": {
+              "$each": {
+                "modelName": "$localID",
+                "label": "$id"
+              }
+            }
+          }
+        ],
+        "selection": {
+          "modelProvider": "gemini"
+        },
+        "reset": {
+          "modelProvider": null
+        },
+        "preserve": true
+      }
+    ]
+  }
+}

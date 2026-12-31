@@ -2,6 +2,7 @@ import {startSession} from './api.js'
 import {app, observe, online, refresh} from './store.js'
 import {$, html} from './ui/html.js'
 import {busy, report} from './ui/controls.js'
+import {setupGuide} from './ui/guide.js'
 import {follow} from './views/progress.js'
 
 const nav = $('nav'), main = $('main')
@@ -45,6 +46,7 @@ async function start() {
   } else {
     nav.innerHTML = html`<span class="muted">${title}</span>`
   }
+  setupGuide()
   if (app.taskId) follow(app.taskId)
 }
 

@@ -42,9 +42,13 @@ func TestRetryKeepsTaskAndRejectsReplayedClicks(t *testing.T) {
 	}
 	result, err := a.StartWithRetry("install", func(ctx context.Context, p schema.Progress, ask schema.RetryPrompt) (string, error) {
 		p(61, "准备更新", "已展开一次")
-		for i := 0; i < 2; i++ {
-			if err := ask("等待退出", "保留已校验的文件"); err != nil {
+		for i := 0; i < 3; i++ {
+			stop, err := ask("等待退出", "保留已校验的文件", i != 0)
+			if err != nil {
 				return "", err
+			}
+			if stop != (i == 1) {
+				return "", errors.New("unexpected stop authorization")
 			}
 		}
 		return "installed", nil
@@ -70,24 +74,32 @@ func TestRetryKeepsTaskAndRejectsReplayedClicks(t *testing.T) {
 		}
 	}
 	first := nextTaskState(t, task, "waiting", 0)
-	if first.Percent != 61 || first.RetryID == "" || a.tasks.activeID() != id {
+	if first.Percent != 61 || first.RetryID == "" || first.CanStopOrca || a.tasks.activeID() != id {
 		t.Fatalf("lost progress or active task: %+v", first)
 	}
 	if _, err := a.Start("install", nil); !errors.Is(err, errBusy) {
 		t.Fatal("allowed a second installation while waiting")
 	}
 	key := fmt.Sprintf(`{"retryId":%q}`, first.RetryID)
+	confirm := func(id string) string {
+		return fmt.Sprintf(`{"retryId":%q,"stopOrcaBackground":true}`, id)
+	}
 	request(key, false, 401)
 	request(`{"retryId":"wrong"}`, true, 409)
 	request(`{"retryId":"wrong","closeOrca":true}`, true, 400)
+	request(confirm(first.RetryID), true, 409)
 	request(key, true, 200)
 	next := nextTaskState(t, task, "waiting", first.Seq)
-	if next.RetryID == first.RetryID || next.Percent != first.Percent {
+	if next.RetryID == first.RetryID || next.Percent != first.Percent || !next.CanStopOrca {
 		t.Fatalf("stale retry or progress lost: %+v", next)
 	}
 	request(key, true, 409)
-	request(fmt.Sprintf(`{"retryId":%q}`, next.RetryID), true, 200)
-	end := nextTaskState(t, task, "done", next.Seq)
+	request(confirm(next.RetryID), false, 401)
+	request(confirm(next.RetryID), true, 200)
+	again := nextTaskState(t, task, "waiting", next.Seq)
+	request(confirm(next.RetryID), true, 409)
+	request(fmt.Sprintf(`{"retryId":%q}`, again.RetryID), true, 200)
+	end := nextTaskState(t, task, "done", again.Seq)
 	if end.Output != "installed" || a.tasks.activeID() != "" {
 		t.Fatal("wrong result or slot not released")
 	}
@@ -96,7 +108,8 @@ func TestRetryKeepsTaskAndRejectsReplayedClicks(t *testing.T) {
 	w := httptest.NewRecorder()
 	a.mux.ServeHTTP(w, req)
 	body := w.Body.String()
-	if strings.Count(body, "已展开一次") != 1 || strings.Count(body, `"status":"waiting"`) != 2 ||
+	if strings.Count(body, "已展开一次") != 1 || strings.Count(body, `"status":"waiting"`) != 3 ||
+		strings.Count(body, `"canStopOrca":true`) != 2 || strings.Contains(body, "stopOrcaBackground") ||
 		!strings.Contains(body, first.RetryID) || !strings.Contains(body, next.RetryID) || !strings.Contains(body, `"status":"done"`) {
 		t.Fatal(body)
 	}
@@ -105,7 +118,8 @@ func TestRetryKeepsTaskAndRejectsReplayedClicks(t *testing.T) {
 func TestWaitingTaskCancellationAndTimeout(t *testing.T) {
 	q := new(tasks)
 	_, err := q.start("install", func(ctx context.Context, p schema.Progress, ask schema.RetryPrompt) (string, error) {
-		return "", ask("等待退出", "")
+		_, err := ask("等待退出", "", true)
+		return "", err
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -114,12 +128,63 @@ func TestWaitingTaskCancellationAndTimeout(t *testing.T) {
 	retry := nextTaskState(t, job, "waiting", 0)
 	job.cancel()
 	nextTaskState(t, job, "cancelled", retry.Seq)
-	if q.activeID() != "" || !errors.Is(job.resume(retry.RetryID), errRetryExpired) {
+	if q.activeID() != "" || !errors.Is(job.resume(retry.RetryID, true), errRetryExpired) {
 		t.Fatal("cancelled task still live")
 	}
 	task := &task{changed: make(chan struct{})}
-	err = task.waitForRetry(context.Background(), "等待退出", "", time.Millisecond)
+	_, err = task.waitForRetry(context.Background(), "等待退出", "", false, time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "超时") || task.retry != nil {
 		t.Fatalf("unexpected wait result %v", err)
+	}
+}
+
+func TestCancellationStopsAtCommit(t *testing.T) {
+	for _, early := range []bool{true, false} {
+		t.Run(fmt.Sprintf("early=%v", early), func(t *testing.T) {
+			a, err := New(Config{Dir: t.TempDir(), Kind: schema.Offline})
+			if err != nil {
+				t.Fatal(err)
+			}
+			resume := make(chan struct{})
+			defer close(resume)
+			result, err := a.Start("install", func(ctx context.Context, p schema.Progress) (string, error) {
+				if early {
+					p(67, "准备更新", "")
+					<-resume
+				}
+				if err := schema.BeginCommit(ctx); err != nil {
+					return "", err
+				}
+				p(68, "开始更新", "")
+				<-resume
+				return "", errors.New("安装程序返回错误")
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := result.(map[string]string)["taskId"]
+			task := a.tasks.find(id)
+			phase := nextTaskState(t, task, "running", 1)
+			if phase.Committing == early {
+				t.Fatal("wrong cancellation state")
+			}
+			req := httptest.NewRequest("POST", "/api/tasks/"+id+"/cancel", strings.NewReader("{}"))
+			w := httptest.NewRecorder()
+			a.mux.ServeHTTP(w, req)
+			resume <- struct{}{}
+			if early {
+				if w.Code != http.StatusOK {
+					t.Fatalf("expected early cancel, got %d", w.Code)
+				}
+				nextTaskState(t, task, "cancelled", phase.Seq)
+			} else {
+				if w.Code != http.StatusConflict {
+					t.Fatalf("accepted late cancellation, got %d", w.Code)
+				}
+				if end := nextTaskState(t, task, "error", phase.Seq); end.Committing || end.Message != "安装程序返回错误" {
+					t.Fatalf("lost real failure: %+v", end)
+				}
+			}
+		})
 	}
 }

@@ -1,6 +1,9 @@
 import {api} from './api.js'
 
 export let app
+// The packer and its preset editor share the live catalog, including
+// locally added recipes. A bootstrap refresh does not replace it.
+export let packCatalog
 const listeners = new Set()
 
 export function observe(fn) {
@@ -11,6 +14,11 @@ export function observe(fn) {
 export function publish(snapshot) {
   app = snapshot
   for (const fn of listeners) fn(app)
+}
+
+export function publishCatalog(snapshot) {
+  packCatalog = snapshot
+  publish(app)
 }
 
 export async function refresh() {

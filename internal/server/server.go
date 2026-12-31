@@ -13,17 +13,24 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
+	"orcabox/internal/extensions"
 	"orcabox/internal/localfs"
 	"orcabox/internal/overlay"
 	"orcabox/internal/schema"
 	"orcabox/internal/store"
 	"orcabox/internal/sysui"
+	"orcabox/recipes"
 )
 
 type Bootstrap struct {
+	HasTeamDocuments  bool                   `json:"hasTeamDocuments,omitempty"`
+	RuleFileNames     []string               `json:"ruleFileNames"`
+	GuideDismissed    bool                   `json:"guideDismissed,omitempty"`
+	DesktopIssue      string                 `json:"desktopIssue,omitempty"`
 	Kind              string                 `json:"appKind"`
 	Version           string                 `json:"version"`
 	Role              string                 `json:"role"`
@@ -35,6 +42,10 @@ type Bootstrap struct {
 	Detected          *schema.State          `json:"detectedState"`
 	Registered        *schema.RegisteredOrca `json:"registeredOrca,omitempty"`
 	Gateway           string                 `json:"gateway"`
+	DefaultAgentIDs   []string               `json:"defaultAgentIds,omitempty"`
+	Model             string                 `json:"model,omitempty"`
+	Models            []string               `json:"models,omitempty"`
+	CatalogReady      bool                   `json:"catalogReady,omitempty"`
 	Extras            []schema.Extra         `json:"extras"`
 	Admin             *schema.Admin          `json:"admin"`
 	TaskID            string                 `json:"taskId"`
@@ -84,7 +95,17 @@ func (a *App) bootstrap(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := Bootstrap{Kind: a.Kind, Role: "user", Version: a.Version, OS: runtime.GOOS, Arch: runtime.GOARCH, OutputDir: cfg.OutputDir, Gateway: a.Options(cfg).Gateway, Extras: cfg.Extras, TaskID: a.tasks.activeID()}
+	options := a.Options(cfg)
+	b := Bootstrap{Kind: a.Kind, Role: "user", Version: a.Version, OS: runtime.GOOS, Arch: runtime.GOARCH, OutputDir: cfg.OutputDir, Gateway: options.Gateway, Extras: cfg.Extras, TaskID: a.tasks.activeID()}
+	b.RuleFileNames = recipes.InstructionNames()
+	if a.Kind == schema.Online {
+		b.DefaultAgentIDs = options.DefaultAgentIDs
+	} else {
+		// Reveal the overwrite policy without exposing a private preset.
+		hasDocument := func(e schema.Extra) bool { return schema.DocumentKind(e.Kind) }
+		b.HasTeamDocuments = slices.ContainsFunc(options.Extras, hasDocument) || slices.ContainsFunc(cfg.Extras, hasDocument)
+	}
+	b.GuideDismissed = cfg.GuideDismissed
 	if a.Admin() {
 		b.Role = "admin"
 		b.Admin = &cfg.Admin
@@ -106,7 +127,7 @@ func (a *App) API(pattern string, handle Handle) {
 		data, err := handle(r)
 		if err != nil {
 			code := http.StatusBadRequest
-			if errors.Is(err, errBusy) || errors.Is(err, errRetryExpired) {
+			if errors.Is(err, errBusy) || errors.Is(err, errRetryExpired) || errors.Is(err, errCommitting) {
 				code = http.StatusConflict
 			}
 			fail(w, code, err.Error())
@@ -142,6 +163,15 @@ func (a *App) StartWithRetry(kind string, fn func(context.Context, schema.Progre
 func Decode(r *http.Request, dst any) error {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
+	return decodeOne(dec, dst)
+}
+
+// DecodeKnownFields reads one JSON value and ignores fields not declared by dst.
+func DecodeKnownFields(r *http.Request, dst any) error {
+	return decodeOne(json.NewDecoder(r.Body), dst)
+}
+
+func decodeOne(dec *json.Decoder, dst any) error {
 	if err := dec.Decode(dst); err != nil {
 		return errors.New("请求内容不正确，请检查输入后重试")
 	}
@@ -211,11 +241,22 @@ func (a *App) routes() {
 	}
 	a.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "此应用不支持该操作") })
 	a.API("GET /api/bootstrap", a.bootstrap)
+	// A local preference only. It never becomes part of an admin preset.
+	a.API("POST /api/guide/dismiss", func(r *http.Request) (any, error) {
+		if err := Decode(r, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return nil, a.Store.Update(func(cfg *store.Settings) error {
+			cfg.GuideDismissed = true
+			return nil
+		})
+	})
 	a.windowRoutes()
 	a.mux.HandleFunc("GET /api/tasks/{id}/events", a.tasks.events)
 	a.API("POST /api/tasks/{id}/retry", func(r *http.Request) (any, error) {
 		var req struct {
-			RetryID string `json:"retryId"`
+			RetryID            string `json:"retryId"`
+			StopOrcaBackground bool   `json:"stopOrcaBackground,omitempty"`
 		}
 		if err := Decode(r, &req); err != nil {
 			return nil, err
@@ -224,15 +265,14 @@ func (a *App) routes() {
 		if t == nil {
 			return nil, errors.New("找不到该任务")
 		}
-		return nil, t.resume(req.RetryID)
+		return nil, t.resume(req.RetryID, req.StopOrcaBackground)
 	})
 	a.API("POST /api/tasks/{id}/cancel", func(r *http.Request) (any, error) {
 		t := a.tasks.find(r.PathValue("id"))
 		if t == nil {
 			return nil, errors.New("找不到该任务")
 		}
-		t.cancel()
-		return nil, nil
+		return nil, t.requestCancel()
 	})
 	a.pickerRoutes()
 	a.API("POST /api/system/open-folder", func(r *http.Request) (any, error) {
@@ -243,6 +283,13 @@ func (a *App) routes() {
 			return nil, err
 		}
 		return nil, sysui.OpenFolder(req.Path)
+	})
+	a.API("POST /api/extension-document", func(r *http.Request) (any, error) {
+		var input struct{ Kind, Filename, Content string }
+		if err := Decode(r, &input); err != nil {
+			return nil, err
+		}
+		return extensions.ImportDocument(input.Kind, input.Filename, input.Content)
 	})
 	a.extensions("user-extras", false)
 	if !a.Admin() {
@@ -287,16 +334,28 @@ func (a *App) routes() {
 }
 
 func (a *App) extensions(path string, builtin bool) {
-	a.Write("POST /api/"+path, func(r *http.Request) (any, error) {
-		var x schema.Extra
+	a.API("GET /api/"+path, func(r *http.Request) (any, error) {
+		text, err := a.Store.Document(r.URL.Query().Get("id"), builtin)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"content": text}, nil
+	})
+	save := func(r *http.Request) (any, error) {
+		var x struct {
+			schema.Extra
+			Content string `json:"content"`
+		}
 		if err := Decode(r, &x); err != nil {
 			return nil, err
 		}
-		if err := a.Store.Add(x, builtin); err != nil {
+		if err := a.Store.SaveExtra(x.Extra, builtin, x.Content, r.Method == http.MethodPut); err != nil {
 			return nil, err
 		}
 		return a.bootstrap(r)
-	})
+	}
+	a.Write("POST /api/"+path, save)
+	a.Write("PUT /api/"+path, save)
 	a.Write("DELETE /api/"+path, func(r *http.Request) (any, error) {
 		var x struct {
 			ID string `json:"id"`

@@ -81,3 +81,23 @@ func TestLiveCatalog(t *testing.T) {
 	}
 	t.Logf("live catalog: %d agents, %s", len(s.Agents), s.SyncedAt)
 }
+
+func TestCatalogAliasesAndRetirementAreDataDriven(t *testing.T) {
+	const table = "| Agent | Notes |\n| --- | --- |\n| Gemini CLI | working |\n| Old sample | DEPRECATED |\n| Another sample | no longer supported |\n| Custom | launcher |\n| OMP (oh-my-pi) | launcher |\n| OMP | duplicate |"
+	rows := parse(table, "Structured chat covers **OMP**.")
+	if len(rows) != 3 || rows[0].ID != "gemini-cli" || rows[1].ID != "custom" || rows[2].ID != "omp" || !rows[2].Chat {
+		t.Fatal(rows)
+	}
+	c, err := New(t.TempDir(), func(schema.Recipe) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range c.builtins {
+		if normalize(r.Name) != r.ID || normalize(r.ID) != r.ID {
+			t.Fatalf("ambiguous catalog alias %s", r.ID)
+		}
+		if r.Featured && (r.Card == nil || r.Card.Mark == "" || r.Card.Description == "" || r.Card.Tone == "") {
+			t.Fatal("missing card", r.ID)
+		}
+	}
+}

@@ -1,0 +1,19 @@
+{
+  "sharedSkills": ".agents/skills",
+  "fallbacks": {
+    "role": {"format":"skill","prefix":"role-"},
+    "command": {"format":"skill"}
+  },
+  "formats": {
+    "text": {"encoding":"text"},
+    "agent": {"encoding":"markdown","fields":{"name":"$name","description":"$description"}},
+    "localAgent": {"encoding":"markdown","fields":{"name":"$name","description":"$description","kind":"local"}},
+    "subagent": {"encoding":"markdown","fields":{"mode":"subagent","description":"$description"}},
+    "tomlAgent": {"encoding":"toml","fields":{"name":"$name","description":"$description","developer_instructions":"$body"}},
+    "jsonAgent": {"encoding":"json","fields":{"name":"$name","description":"$description","prompt":"$body"}},
+    "prompt": {"encoding":"markdown","fields":{"description":"$description"}},
+    "template": {"encoding":"markdown","fields":{"description":"$description"},"arguments":"{{args}}"},
+    "tomlPrompt": {"encoding":"toml","fields":{"description":"$description","prompt":"$body"},"arguments":"{{args}}"},
+    "skill": {"encoding":"markdown","fields":{"name":"$name","description":"$description"}}
+  }
+}

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"orcabox/internal/bundlezip"
 	"orcabox/internal/localfs"
 )
 
@@ -59,7 +60,7 @@ func (b *builder) archive(dir string) (string, error) {
 		os.Remove(tmp.Name())
 	}()
 	z := zip.NewWriter(tmp)
-	registerFastDeflate(z)
+	bundlezip.ConfigureWriter(z)
 	names := map[string]bool{}
 	lastUpdate := time.Now()
 	var expanded int64
@@ -178,14 +179,7 @@ func (b *builder) addFile(z *zip.Writer, f, name string, entry bool, expanded *i
 	if opened, err := in.Stat(); err != nil || !os.SameFile(info, opened) {
 		return fmt.Errorf("打包时文件发生变化：%s", f)
 	}
-	h := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: b.m.CreatedAt}
-	if strings.HasPrefix(name, "orca/") || info.Size() < 100 {
-		h.Method = zip.Store
-	}
-	switch strings.ToLower(path.Ext(name)) {
-	case ".zip", ".gz", ".xz", ".jpg", ".png", ".woff2", ".webp", ".mp4", ".tgz", ".bz2", ".zst":
-		h.Method = zip.Store
-	}
+	h := &zip.FileHeader{Name: name, Method: bundlezip.Method(name, info.Size()), Modified: b.m.CreatedAt}
 	mode := os.FileMode(0644)
 	// Windows extraction drops Unix execute bits on bundled helpers such
 	// as rg and the Cursor node executable.

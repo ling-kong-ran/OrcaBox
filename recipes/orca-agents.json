@@ -1,0 +1,190 @@
+[
+  {"id":"claude","skills":".claude/skills", "documents":{
+    "rule":{"path":".claude/CLAUDE.md","format":"text"},
+    "role":{"path":".claude/agents/{name}.md","format":"agent"},
+    "command":{"path":".claude/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"claude-agent-teams","profile":"claude-code","inherit":"claude"},
+  {"id":"codebuddy","skills":".codebuddy/skills", "documents":{
+    "rule":{"path":".codebuddy/CODEBUDDY.md","format":"text"},
+    "role":{"path":".codebuddy/agents/{name}.md","format":"agent"},
+    "command":{"path":".codebuddy/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"openclaude","name":"OpenClaude","command":"openclaude","skills":".openclaude/skills", "documents":{
+    "rule":{"path":".openclaude/CLAUDE.md","format":"text"},
+    "role":{"path":".openclaude/agents/{name}.md","format":"agent"},
+    "command":{"path":".openclaude/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"codex","skills":"shared","retiredSkills":[".codex/skills"], "documents":{
+    "rule":{"path":".codex/AGENTS.md","override":".codex/AGENTS.override.md","format":"text"},
+    "role":{"path":".codex/agents/{name}.toml","format":"tomlAgent"}
+  }},
+  {"id":"autohand","name":"Autohand Code","command":"autohand","skills":"shared", "documents":{
+    "rule":{"path":".autohand/AGENTS.md","format":"text"},
+    "role":{"path":".autohand/agents/{name}.md","format":"agent"},
+    "command":{"path":".autohand/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"opencode","skills":"shared","retiredSkills":[".config/opencode/skills"], "documents":{
+    "rule":{"path":".config/opencode/AGENTS.md","format":"text"},
+    "role":{"path":".config/opencode/agents/{name}.md","format":"subagent"},
+    "command":{"path":".config/opencode/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"opencode2","profile":"opencode","inherit":"opencode"},
+  {"id":"mimo-code","name":"MiMo Code","command":"mimo","skills":"shared", "documents":{
+    "rule":{"path":".config/mimocode/AGENTS.md","format":"text"},
+    "role":{"path":".config/mimocode/agents/{name}.md","format":"subagent"},
+    "command":{"path":".config/mimocode/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"minimax-code","skills":"shared", "documents":{
+    "rule":{"path":".minimax/AGENTS.md","format":"text"},
+    "role":{"path":".minimax/agents/{name}/agent.md","format":"agent"}
+  }},
+  {"id":"pi","skills":"shared","retiredSkills":[".pi/agent/skills"], "documents":{
+    "rule":{"path":".pi/agent/AGENTS.md","override":".pi/agent/AGENTS.override.md","format":"text"},
+    "command":{"path":".pi/agent/prompts/{name}.md","format":"prompt"}
+  }},
+  {"id":"omp","skills":"shared", "documents":{
+    "rule":{"path":".omp/agent/AGENTS.md","format":"text"},
+    "role":{"path":".omp/agent/agents/{name}.md","format":"agent"},
+    "command":{"path":".omp/agent/prompts/{name}.md","format":"prompt"}
+  }},
+  {"id":"qoder","gatewayLimit":"interactive","skills":"shared", "documents":{
+    "rule":{"path":".qoder/AGENTS.md","format":"text"},
+    "role":{"path":".qoder/agents/{name}.md","format":"agent"},
+    "command":{"path":".qoder/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"qoder-cn","gatewayLimit":"interactive","name":"Qoder CLI China","command":"qoderclicn","skills":"shared", "documents":{
+    "rule":{"path":".qoder-cn/AGENTS.md","format":"text"},
+    "role":{"path":".qoder-cn/agents/{name}.md","format":"agent"},
+    "command":{"path":".qoder-cn/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"gemini","gatewayLimit":"legacy","name":"Gemini","command":"gemini","skills":"shared", "documents":{
+    "rule":{"path":".gemini/GEMINI.md","format":"text"},
+    "role":{"path":".gemini/agents/{name}.md","format":"localAgent"},
+    "command":{"path":".gemini/commands/{name}.toml","format":"tomlPrompt"}
+  }},
+  {"id":"antigravity","skills":".gemini/config/skills", "documents":{
+    "rule":{"path":".gemini/GEMINI.md","format":"text"},
+    "role":{"path":".gemini/config/agents/{name}.md","format":"agent"}
+  }},
+  {"id":"aider","name":"Aider","command":"aider"},
+  {"id":"goose","skills":"shared", "documents":{
+    "rule":{"path":".agents/AGENTS.md","format":"text"}
+  }},
+  {"id":"amp","gatewayLimit":"hosted","name":"Amp","command":"amp","skills":"shared", "documents":{
+    "rule":{"path":".config/amp/AGENTS.md","format":"text"}
+  }},
+  {"id":"kilo","skills":"shared", "documents":{
+    "rule":{"path":".config/kilo/AGENTS.md","format":"text"},
+    "role":{"path":".config/kilo/agents/{name}.md","format":"subagent"},
+    "command":{"path":".config/kilo/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"kiro","gatewayLimit":"account","skills":".kiro/skills", "documents":{
+    "rule":{"path":".kiro/steering/AGENTS.md","format":"text"},
+    "role":{"path":".kiro/agents/{name}.json","format":"jsonAgent"},
+    "command":{"path":".kiro/prompts/{name}.md","format":"text"}
+  }},
+  {"id":"crush","name":"Charm Crush","command":"crush","skills":"shared", "documents":{
+    "rule":{"path":".config/crush/CRUSH.md","format":"text"},
+    "command":{"path":".config/crush/commands/{name}.md","format":"text"}
+  }},
+  {"id":"aug","gatewayLimit":"hosted","name":"Auggie","command":"auggie","skills":".augment/skills", "documents":{
+    "rule":{"path":".augment/rules/AGENTS.md","format":"text"},
+    "role":{"path":".augment/agents/{name}.md","format":"agent"},
+    "command":{"path":".augment/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"cline","skills":"shared", "documents":{
+    "rule":{"path":".agents/AGENTS.md","format":"text"},
+    "role":{"path":".cline/agents/{name}.yaml","format":"agent"},
+    "command":{"path":".cline/workflows/{name}.md","format":"agent"}
+  }},
+  {"id":"codebuff","gatewayLimit":"retired","name":"Codebuff","command":"codebuff","skills":"shared", "documents":{
+    "rule":{"path":".AGENTS.md","format":"text"}
+  }},
+  {"id":"freebuff","name":"Freebuff","command":"freebuff","skills":"shared", "documents":{
+    "rule":{"path":".AGENTS.md","format":"text"}
+  }},
+  {"id":"command-code","name":"Command Code","command":"command-code","skills":"shared", "documents":{
+    "rule":{"path":".commandcode/AGENTS.md","format":"text"},
+    "role":{"path":".commandcode/agents/{name}.md","format":"agent"},
+    "command":{"path":".commandcode/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"continue","name":"Continue","command":"cn","skills":".continue/skills", "documents":{
+    "rule":{"path":".continue/rules/AGENTS.md","format":"text"}
+  }},
+  {"id":"cursor","gatewayLimit":"account","skills":".cursor/skills", "documents":{
+    "role":{"path":".cursor/agents/{name}.md","format":"agent"},
+    "command":{"path":".cursor/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"droid","skills":"shared", "documents":{
+    "rule":{"path":".factory/AGENTS.md","format":"text"},
+    "role":{"path":".factory/droids/{name}.md","format":"agent"},
+    "command":{"path":".factory/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"kimi","skills":"shared", "documents":{
+    "rule":{"path":".kimi-code/AGENTS.md","format":"text"},
+    "role":{"path":".kimi-code/agents/{name}.md","format":"agent"}
+  }},
+  {"id":"mistral-vibe","name":"Mistral Vibe","command":"vibe","skills":"shared", "documents":{
+    "rule":{"path":".vibe/AGENTS.md","format":"text"}
+  }},
+  {"id":"qwen-code","skills":"shared", "documents":{
+    "rule":{"path":".qwen/QWEN.md","format":"text"},
+    "role":{"path":".qwen/agents/{name}.md","format":"agent"},
+    "command":{"path":".qwen/commands/{name}.md","format":"template"}
+  }},
+  {"id":"rovo","gatewayLimit":"account","name":"Rovo Dev","command":"acli","skills":"shared", "documents":{
+    "rule":{"path":".rovodev/AGENTS.md","format":"text"},
+    "role":{"path":".rovodev/subagents/{name}.md","format":"agent"}
+  }},
+  {"id":"hermes","skills":".hermes/skills", "documents":{
+
+  }},
+  {"id":"openclaw","name":"OpenClaw","command":"openclaw","skills":"shared", "documents":{
+
+  }},
+  {"id":"copilot","skills":"shared", "documents":{
+    "rule":{"path":".copilot/copilot-instructions.md","format":"text"},
+    "role":{"path":".copilot/agents/{name}.agent.md","format":"agent"}
+  }},
+  {"id":"grok","skills":".grok/skills", "documents":{
+    "rule":{"path":".grok/AGENTS.md","format":"text"},
+    "role":{"path":".grok/agents/{name}.md","format":"agent"},
+    "command":{"path":".grok/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"devin","gatewayLimit":"account","name":"Devin","command":"devin","skills":"shared", "documents":{
+    "rule":{"path":".config/devin/AGENTS.md","format":"text"}
+  }},
+  {"id":"ante","name":"Ante","command":"ante","skills":"shared", "documents":{
+    "rule":{"path":".ante/AGENTS.md","format":"text"},
+    "role":{"path":".ante/agents/{name}.md","format":"agent"}
+  }},
+  {"id":"trae","gatewayLimit":"account","name":"Trae","command":"traecli","skills":".trae-cn/skills", "documents":{
+    "rule":{"path":".trae/AGENTS.md","format":"text"},
+    "role":{"path":".trae/agents/{name}.md","format":"agent"}
+  }},
+  {"id":"muse","gatewayLimit":"vendor","skills":"shared", "documents":{
+    "rule":{"path":".config/muse/AGENTS.md","format":"text"},
+    "role":{"path":".config/muse/agents/{name}.md","format":"agent"}
+  }},
+  {"id":"zcode","name":"ZCode","command":"zcode","skills":".zcode/skills", "documents":{
+    "rule":{"path":".zcode/AGENTS.md","format":"text"},
+    "role":{"path":".zcode/agents/{name}.md","format":"agent"},
+    "command":{"path":".zcode/commands/{name}.md","format":"prompt"}
+  }},
+  {"id":"prime-agent","name":"Prime Agent","command":"prime-agent","skills":"shared", "documents":{
+    "rule":{"path":".prime/agent/AGENTS.md","format":"text"},
+    "command":{"path":".prime/agent/prompts/{name}.md","format":"prompt"}
+  }},
+  {"id":"dsh","skills":"shared", "documents":{
+    "rule":{"path":".dsh/AGENTS.md","format":"text"}
+  }},
+  {"id":"reasonix","name":"Reasonix","command":"reasonix","skills":"shared", "documents":{
+    "rule":{"path":".reasonix/rules/AGENTS.md","paths":{"windows":"AppData/Roaming/reasonix/rules/AGENTS.md"},"format":"text"},
+    "command":{"path":".reasonix/commands/{name}.md","format":"prompt","paths":{"windows":"AppData/Roaming/reasonix/commands/{name}.md"}}
+  }},
+  {"id":"jcode","name":"Jcode","command":"jcode","skills":"shared", "documents":{
+    "rule":{"path":".jcode/prompt-overlay.md","format":"text"},
+    "role":{"path":".jcode/agents/{name}.md","format":"agent"}
+  }}
+]

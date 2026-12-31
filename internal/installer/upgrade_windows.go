@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"orcabox/internal/localfs"
 	"orcabox/internal/schema"
 )
 
@@ -56,13 +56,6 @@ func orcaRunning(current registeredDesktop) (desktopUse, error) {
 	return scanDesktop(current, false)
 }
 
-// Keep the retry category without asking a user who already quit the GUI
-// to quit it again when the actual blocker is a terminal or another login.
-type orcaBusyReason string
-
-func (r orcaBusyReason) Error() string { return string(r) }
-func (orcaBusyReason) Unwrap() error   { return errOrcaRunning }
-
 func (use desktopUse) blocked() error {
 	switch {
 	case use.other:
@@ -72,7 +65,7 @@ func (use desktopUse) blocked() error {
 	case use.cli:
 		return orcaBusyReason("Orca CLI 命令仍在运行，请等待命令执行完毕，或在对应终端中正常退出后继续")
 	case use.gui:
-		return orcaBusyReason("Orca 后台进程仍在运行，请稍后重试。如仍有托盘图标，请从托盘退出 Orca")
+		return errOrcaBackground
 	}
 	return nil
 }
@@ -87,7 +80,13 @@ func waitRegisteredIdle(ctx context.Context, dir, version string) error {
 	if err != nil || version == "" || current.version != version {
 		return errors.New("本机 Orca 已变化，请重新检查后再试")
 	}
-	return waitForOrcaIdle(ctx, current, orcaRunning, upgradeIdleGrace, nil)
+	err = waitForOrcaIdle(ctx, current, orcaRunning, upgradeIdleGrace, nil)
+	// A background-only blocker can be handled in-app, but don't offer or
+	// perform a stop until the update and its destination are both verified.
+	if errors.Is(err, errOrcaBackground) {
+		return nil
+	}
+	return err
 }
 
 // A confirmed close is performed at most once and never during polling.
@@ -131,12 +130,21 @@ func RegisteredOrca(dir string, payload *schema.Payload) (*schema.RegisteredOrca
 	}, nil
 }
 
-// The GUI and uninstaller can report only the release line (e.g. 1.4.0).
-// The signed CLI launcher carries the exact patch version for comparison
-// with the registry, including the post-update registration.
+// Newer releases put the full version on the signed launcher, older ones
+// on the signed desktop. Both files were authenticated by checkRegistration.
 func signedOrcaVersion(current registeredDesktop) bool {
 	version := strings.TrimPrefix(current.version, "v")
-	return version != "" && checkOrcaSignature(current.cli, "Orca CLI Launcher", version)
+	if version == "" {
+		return false
+	}
+	launcher, ok := orcaProductVersion(current.cli, "Orca CLI Launcher")
+	if !ok {
+		return false
+	}
+	if launcher != "" {
+		return launcher == version
+	}
+	return orcaProductInfo(current.gui, "Orca", version)
 }
 
 func findUpgradeDesktop(dir string) (registeredDesktop, error) {
@@ -166,7 +174,28 @@ func validUpdateLocation(current registeredDesktop, installDir string) bool {
 	// same signed application and use the same user/machine installation.
 	path := filepath.Join(dir, "Uninstall Orca.exe")
 	expected := "\"" + path + "\" " + installScope(current)
-	return strings.EqualFold(strings.TrimSpace(current.uninstall), expected) && signedOrcaFile(path, setupDescription)
+	return strings.EqualFold(strings.TrimSpace(current.uninstall), expected) && validOrcaUninstaller(path, current.version)
+}
+
+// Some older signed NSIS packages embed an unsigned uninstaller. Only the
+// byte-identical payload extracted from a verified official setup qualifies.
+// A registry entry, filename or product string alone cannot grant trust.
+func validOrcaUninstaller(path, version string) bool {
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || isOrcaReparse(fi) {
+		return false
+	}
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return false
+	}
+	trust := verifyTrust(p, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, nil)
+	if errors.Is(trust, windows.Errno(windows.TRUST_E_NOSIGNATURE)) {
+		// Provenance and outer setup digest: docs/windows-offline.md.
+		const embeddedDigest = "f807c9f8a5f9574c6a030ec020ac2ae2ad72872e79ee422e9ce4a51b4fba815f"
+		return version != "" && orcaProductInfo(path, setupDescription, strings.TrimPrefix(version, "v")) && verifySetup(path, embeddedDigest) == nil
+	}
+	return verifyPublisher(p, trust) == nil && orcaProductInfo(path, setupDescription, "")
 }
 
 // An in-place updater can remove everything in its destination. Keep that
@@ -215,15 +244,20 @@ type upgradeSteps struct {
 	find     func(string) (registeredDesktop, error)
 	running  func(registeredDesktop) (desktopUse, error)
 	activity desktopActivity
+	stop     func(context.Context, registeredDesktop, time.Time) error
 	verify   func(registeredDesktop, string, string, *schema.Payload) error
 	backup   func(context.Context, string, schema.Progress) (string, error)
 	apply    func(registeredDesktop, string) error
 }
 
 func prepareRegisteredUpgrade(ctx context.Context, d *deployment, progress schema.Progress) error {
+	progress = reporter(progress)
 	return planUpgrade(ctx, d, progress, upgradeSteps{
 		find: findUpgradeDesktop, running: orcaRunning, activity: upgradeWindowStatus, backup: backupOrcaData,
-		verify: verifyOrcaUpdate, apply: runOrcaUpdate,
+		verify: d.verifyPinnedUpdate, stop: stopOrcaBackground,
+		apply: func(current registeredDesktop, setup string) error {
+			return runOrcaUpdate(current, setup, progress)
+		},
 	})
 }
 
@@ -231,24 +265,68 @@ func verifyOrcaUpdate(current registeredDesktop, root, setup string, pkg *schema
 	if !validUpdateLocation(current, root) {
 		return errors.New("无法核验原有 Orca 的安装位置和卸载程序，已停止升级")
 	}
-	if !checkOrcaSignature(setup, setupDescription, strings.TrimPrefix(pkg.Version, "v")) {
-		return errors.New("离线包中的 Orca 安装程序签名或版本有误，已停止升级")
+	if err := verifyOrcaFile(setup, setupDescription, strings.TrimPrefix(pkg.Version, "v")); err != nil {
+		return fmt.Errorf("离线包中的 Orca 安装程序%w", err)
 	}
 	return verifySetup(setup, pkg.SHA256)
 }
 
-func runOrcaUpdate(current registeredDesktop, setup string) error {
-	// An in-place electron-builder update, with no uninstall, force-run
-	// or data removal option. NSIS requires /D to be last and unquoted.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, setup)
-	cmd.Dir = filepath.Dir(setup)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CmdLine: updateCommand(setup, current)}
-	if err := cmd.Run(); err != nil {
-		return errors.New("Orca 升级未完成，请确认工作台已退出，并检查原安装目录的写入权限")
+// Only the staged setup is immutable. Verify the live destination and its
+// uninstaller on every attempt, including retries after a desktop restart.
+func (d *deployment) verifyPinnedUpdate(current registeredDesktop, root, setup string, pkg *schema.Payload) error {
+	if d.setupPin != nil {
+		if !d.sameSetup(setup, *pkg) {
+			return errRetryChanged
+		}
+		if !validUpdateLocation(current, root) {
+			return errors.New("无法核验原有 Orca 的安装位置和卸载程序，已停止升级")
+		}
+		return nil
+	}
+	return d.pinSetup(setup, *pkg, func() error {
+		return verifyOrcaUpdate(current, root, setup, pkg)
+	})
+}
+
+// A timestamp or cached digest alone is not proof. Open with FILE_SHARE_READ
+// only before Authenticode and SHA-256 verification. Hold this exact file
+// through CreateProcess, and never persist the result across tasks.
+func (d *deployment) pinSetup(name string, pkg schema.Payload, verify func() error) error {
+	info, err := os.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || isOrcaReparse(info) {
+		return errRetryChanged
+	}
+	f, err := openOrcaData(orcaBackupFile{source: name, Size: info.Size(), Modified: info.ModTime()})
+	if err != nil {
+		return errors.New("无法锁定离线安装程序，请检查安装目录权限或文件占用")
+	}
+	d.setupPin, d.verifiedSetup = f, pkg
+	if !d.sameSetup(name, pkg) {
+		d.releaseSetup()
+		return errRetryChanged
+	}
+	if err = verify(); err != nil {
+		d.releaseSetup()
+		return err
 	}
 	return nil
+}
+
+func (d *deployment) sameSetup(name string, pkg schema.Payload) bool {
+	f := d.setupPin
+	if f == nil || name != f.Name() || d.verifiedSetup != pkg || !localfs.SingleLink(f) ||
+		!matchesOrcaPath(windows.Handle(f.Fd()), name) {
+		return false
+	}
+	held, err := f.Stat()
+	current, pathErr := os.Lstat(name)
+	return err == nil && pathErr == nil && current.Mode().IsRegular() && !isOrcaReparse(current) && os.SameFile(held, current)
+}
+
+func runOrcaUpdate(current registeredDesktop, setup string, progress schema.Progress) error {
+	// An in-place electron-builder update, with no uninstall, force-run
+	// or data removal option. NSIS requires /D to be last and unquoted.
+	return runWindowsSetup(setup, filepath.Dir(current.gui), updateCommand(setup, current), current.machine, 68, progress)
 }
 
 func updateCommand(setup string, current registeredDesktop) string {
@@ -279,17 +357,33 @@ func planUpgrade(ctx context.Context, d *deployment, progress schema.Progress, o
 			return "", err
 		}
 		// Inspect after the potentially long signature and file hash checks.
-		// A reopened desktop at publication must never be closed again.
+		// A reopened desktop must not inherit the initial close permission.
 		grace := upgradeIdleGrace
 		var quit func() error
 		if mayClose {
 			grace = 6 * time.Second
 			quit = func() error {
-				progress(63, "正在等待 Orca 正常退出", "请处理保存提示。如仍在托盘，请从 Orca 菜单退出")
+				progress(63, "正在等待 Orca 正常退出", "如有保存提示，请先处理。窗口关闭后将检查后台进程")
 				return waitForDesktopExit(ctx, current.gui, ops.activity, 30*time.Second)
 			}
 		}
-		if err := waitForOrcaIdle(ctx, current, ops.running, grace, quit); err != nil {
+		if !d.stopOrcaBefore.IsZero() {
+			grace = upgradeIdleGrace
+		}
+		err = waitForOrcaIdle(ctx, current, ops.running, grace, quit)
+		if errors.Is(err, errOrcaBackground) && !d.stopOrcaBefore.IsZero() && ops.stop != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			progress(63, "正在结束 Orca 后台进程", "已确认窗口关闭，仅处理当前账户下这次更新的 Orca")
+			if err := ops.stop(ctx, current, d.stopOrcaBefore); err != nil {
+				return "", err
+			}
+			// Do not extend the stop to processes that appeared during or
+			// after the request. Recheck every upgrade blocker before applying.
+			err = waitForOrcaIdle(ctx, current, ops.running, upgradeIdleGrace, nil)
+		}
+		if err != nil {
 			return "", err
 		}
 		return setup, nil
@@ -329,10 +423,17 @@ func planUpgrade(ctx context.Context, d *deployment, progress schema.Progress, o
 		if err != nil {
 			return err
 		}
-		progress(68, "正在原位更新 Orca", current.version+" → "+s.ReusedOrcaVersion+" · 使用官方签名安装程序")
+		// The recheck may have paused for user input. Cancellation remains
+		// available until that pause is over and the signed update can start.
+		if err := schema.BeginCommit(ctx); err != nil {
+			return err
+		}
+		progress(68, "正在离线更新 Orca", current.version+" → "+s.ReusedOrcaVersion+" · 已验证离线包内的官方安装程序")
+		started := time.Now()
 		if err := ops.apply(current, setup); err != nil {
 			return err
 		}
+		progress(69, "正在核验本机版本", fmt.Sprintf("离线更新程序耗时 %.1f 秒，正在核验安装位置、工作台版本和 Orca CLI", time.Since(started).Seconds()))
 		after, err := ops.find(s.InstallDir)
 		if err != nil || after.version != s.ReusedOrcaVersion || after.machine != current.machine ||
 			!strings.EqualFold(after.gui, current.gui) || !strings.EqualFold(after.cli, current.cli) {

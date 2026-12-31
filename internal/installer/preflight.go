@@ -19,6 +19,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"orcabox/internal/bundlezip"
+	"orcabox/internal/extensions"
 	"orcabox/internal/schema"
 )
 
@@ -72,6 +74,7 @@ func openBundle(name string) (*bundle, error) {
 		f.Close()
 		return nil, errors.New("离线包无法打开，请检查文件是否完整")
 	}
+	bundlezip.ConfigureReader(z)
 	b := &bundle{Reader: z, file: f, source: info}
 	if err = b.checkIndex(); err != nil {
 		b.Close()
@@ -95,7 +98,7 @@ func (b *bundle) checkIndex() error {
 		if f.FileInfo().IsDir() && f.Mode().Type() == fs.ModeDir && f.UncompressedSize64 == 0 {
 			continue
 		}
-		if !f.Mode().IsRegular() || (f.Method != zip.Store && f.Method != zip.Deflate) {
+		if !f.Mode().IsRegular() || !bundlezip.Supported(f.Method) {
 			return fmt.Errorf("不支持离线包中的链接或特殊文件 %q", f.Name)
 		}
 		if f.UncompressedSize64 > maxFile || b.expanded+f.UncompressedSize64 > maxExpanded {
@@ -130,6 +133,9 @@ func (b *bundle) checkIndex() error {
 	}
 	for _, a := range m.Agents {
 		roots[a.Path] = true
+	}
+	for _, x := range m.Extensions {
+		roots[x.Target] = true
 	}
 	for _, s := range m.Skills {
 		roots[s.Target] = true
@@ -220,11 +226,11 @@ func validateManifest(m *schema.Manifest, installed, registered bool) error {
 			return errors.New("完整离线包中缺少 Orca 工作台")
 		}
 	case "update-agents":
-		if !installed && (len(m.Skills)+len(m.MCPs) != 0 || (len(m.Agents) == 0 && m.Orca == nil)) {
+		if !installed && (m.ExtraCount() != 0 || (len(m.Agents) == 0 && m.Orca == nil)) {
 			return errors.New("助手更新包中的组件不正确")
 		}
 	case "update-ext":
-		if !installed && (len(m.Agents) != 0 || m.Orca != nil || len(m.Skills)+len(m.MCPs) == 0) {
+		if !installed && (len(m.Agents) != 0 || m.Orca != nil || m.ExtraCount() == 0) {
 			return errors.New("扩展更新包中的组件不正确")
 		}
 	default:
@@ -267,6 +273,18 @@ func validateManifest(m *schema.Manifest, installed, registered bool) error {
 	for _, a := range m.Agents {
 		if !unique("agent", a.ID) || !unique("command", a.Command) || a.Name == "" || a.Version == "" || a.Path != "agents/"+a.ID || !entry(a.Path, a.Entry) || !validRuntime(a.Runtime) {
 			return fmt.Errorf("助手 %q 的名称、启动命令或入口无效", a.ID)
+		}
+	}
+	for _, e := range m.Extensions {
+		if err := extensions.CheckExtra(e); err != nil {
+			return err
+		}
+		target := e.Kind + "s/" + e.ID
+		if installed {
+			target = extraPath(e)
+		}
+		if !unique(e.Kind, e.ID) || target != e.Target || !entry(target, schema.ExtensionEntry(e.Kind)) {
+			return fmt.Errorf("扩展 %q 的标识重复、路径无效或缺少文件", e.Name)
 		}
 	}
 	for _, set := range []struct {

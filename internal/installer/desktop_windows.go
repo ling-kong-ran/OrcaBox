@@ -7,11 +7,9 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"orcabox/internal/schema"
 )
@@ -30,7 +28,7 @@ func preparePlatform(_ context.Context, _ string, pkg *schema.Payload) error {
 
 // The Windows NSIS installer needs a permanent destination. The final /D=
 // parameter must be unquoted, including when it contains spaces.
-func activatePlatform(s *schema.State) error {
+func activatePlatform(s *schema.State, progress schema.Progress) error {
 	// Recheck just before invoking NSIS. Its update routine can move a
 	// previously registered application even when /D names a new location.
 	registered, err := findRegisteredDesktop(s.InstallDir)
@@ -59,14 +57,11 @@ func activatePlatform(s *schema.State) error {
 	if err := verifySetup(setup, s.Orca.SHA256); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, setup)
-	cmd.Dir = filepath.Dir(setup)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CmdLine: syscall.EscapeArg(setup) + " /S /D=" + dest}
-	if err = cmd.Run(); err != nil {
-		return errors.New("工作台安装失败，请退出正在运行的 Orca，并检查安装目录权限")
+	progress = reporter(progress)
+	if err := runWindowsSetup(setup, dest, syscall.EscapeArg(setup)+" /S /D="+dest, false, 71, progress); err != nil {
+		return err
 	}
+	progress(71, "正在核验 Orca 工作台", "官方安装程序已结束，正在检查工作台和 CLI")
 	if !desktopReady(s.InstallDir) {
 		return errors.New("工作台没有安装到指定目录，请关闭 Orca 后重试")
 	}

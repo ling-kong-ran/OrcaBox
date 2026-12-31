@@ -79,24 +79,3 @@ func (b *builder) orca() error {
 	b.sources = append(b.sources, source{file, dest, dest})
 	return nil
 }
-
-func (b *builder) goose(dir string) (executable, error) {
-	ext := ".tar.gz"
-	if b.target.os == "windows" {
-		ext = ".zip"
-	}
-	name := "goose-" + b.target.triple() + ext
-	a, v, err := b.github("aaif-goose/goose", exact(name))
-	if err != nil {
-		return executable{}, err
-	}
-	file, err := b.download(a.Name, a.URL, a.Digest)
-	if err != nil {
-		return executable{}, err
-	}
-	if err = b.unpack(file, a.Name, dir, keepAll); err != nil {
-		return executable{}, err
-	}
-	entry, err := locate(dir, b.target.exe("goose"))
-	return executable{version: v, entry: entry}, err
-}

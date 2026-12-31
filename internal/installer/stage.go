@@ -2,8 +2,6 @@ package installer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"orcabox/internal/extensions"
 	"orcabox/internal/schema"
 )
 
@@ -34,16 +33,20 @@ func writePayload(name string, r io.Reader, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 		return err
 	}
-	perm := os.FileMode(0600)
-	if mode&0111 != 0 {
-		perm = 0700
-	}
-	out, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	out, err := createPayload(name, mode)
 	if err != nil {
 		return err
 	}
 	_, err = io.Copy(out, r)
 	return errors.Join(err, out.Close())
+}
+
+func createPayload(name string, mode os.FileMode) (*os.File, error) {
+	perm := os.FileMode(0600)
+	if mode&0111 != 0 {
+		perm = 0700
+	}
+	return os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 }
 
 func (b *bundle) stagingSize(skipSetup bool) uint64 {
@@ -57,59 +60,43 @@ func (b *bundle) stagingSize(skipSetup bool) uint64 {
 	return size
 }
 
-// Materialize into a private staging directory, outside every live component.
-// Hash during the write so that large installers need no second pass.
-func (b *bundle) extract(ctx context.Context, stage string, skipSetup bool, progress schema.Progress) error {
-	var done uint64
-	last := 0
-	for _, f := range b.File {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if f.FileInfo().IsDir() || f.Name == "manifest.json" {
-			continue
-		}
-		dest := f.Name
-		if kind, sub, ok := strings.Cut(dest, "/"); ok && (kind == "skills" || kind == "mcps") {
-			dest = kind + "/builtin/" + sub
-		}
-		src, err := f.Open()
-		if err != nil {
-			return fmt.Errorf("无法解压 %q，请重新复制离线包", f.Name)
-		}
-		h := sha256.New()
-		r := io.TeeReader(checkedReader{ctx, src}, h)
-		if skipSetup && b.manifest.Orca != nil && f.Name == b.manifest.Orca.Path {
-			// Even an unused setup belongs to the package manifest.
-			// Verify it without storing a redundant program on the machine.
-			_, err = io.Copy(io.Discard, r)
-		} else {
-			err = writePayload(filepath.Join(stage, filepath.FromSlash(dest)), r, f.Mode())
-		}
-		err = errors.Join(err, src.Close())
-		if err != nil {
-			return fmt.Errorf("展开 %q 失败：%w", f.Name, err)
-		}
-		if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), b.manifest.Files[f.Name]) {
-			return fmt.Errorf("%q 校验失败，离线包可能已损坏。请重新复制后再试", f.Name)
-		}
-		done += f.UncompressedSize64
-		percent := 6 + int(49*done/b.expanded)
-		if percent > last {
-			progress(percent, "正在检查并展开离线包", fmt.Sprintf("离线包已校验 %.1f MiB", float64(done)/(1<<20)))
-			last = percent
-		}
-	}
-	return nil
-}
-
 type deployment struct {
 	state          schema.State
 	stage          string
 	changed        map[string]bool
 	backupOrcaData bool
 	closeOrca      bool
+	stopOrcaBefore time.Time    // one-use consent, never read from an archive or saved state
 	upgrade        func() error // explicit consent for this install only, never serialized
+	setupPin       *os.File     // denies writes and replacement during this Windows update
+	verifiedSetup  schema.Payload
+}
+
+func (d *deployment) releaseSetup() {
+	if d.setupPin != nil {
+		d.setupPin.Close()
+		d.setupPin = nil
+	}
+}
+
+// Do not read, replace or take ownership of another assistant's launcher
+// during a partial update. File-level moves use the same journal as a
+// service-only save. Older whole-bin snapshots remain valid.
+func (d *deployment) stageLaunchers() error {
+	if err := writeLaunchers(d.stage, &d.state); err != nil {
+		return err
+	}
+	if d.state.CanRollback && len(d.state.ServiceAgents()) < len(d.state.Agents) {
+		entries, err := os.ReadDir(filepath.Join(d.stage, "bin"))
+		if err != nil {
+			return err
+		}
+		delete(d.changed, "bin")
+		for _, entry := range entries {
+			d.changed["bin/"+entry.Name()] = true
+		}
+	}
+	return nil
 }
 
 func plan(stage string, req schema.InstallRequest, m schema.Manifest, old *schema.State) *deployment {
@@ -117,13 +104,24 @@ func plan(stage string, req schema.InstallRequest, m schema.Manifest, old *schem
 	// Per-file hashes belong to the transfer. Do not expose potentially large
 	// lists of filenames or the credentials of the current user in the state.
 	next.Files = nil
+	next.ServiceAgentIDs = agentIDs(m.Agents)
 	next.Agents = []schema.Agent{}
 	next.Runtimes = map[string]schema.Payload{}
 	next.Skills = nil
 	next.MCPs = nil
+	next.Extensions = nil
 	if old != nil {
 		next.OrcaBackupDir, next.OrcaUpgradedFrom = old.OrcaBackupDir, old.OrcaUpgradedFrom
 		next.ChatDefaultConfigured = old.ChatDefaultConfigured
+		next.NativeConfig = old.NativeConfig
+		if m.PackType == "update-ext" {
+			next.ServiceAgentIDs = slices.Clone(old.ServiceAgentIDs)
+		}
+		next.OrcaModel = old.OrcaModel
+		next.Model = old.Model
+		next.Models = slices.Clone(old.Models)
+		next.ModelAPIs = old.ModelAPIs
+		next.CatalogReady = old.CatalogReady
 		if next.Gateway == "" {
 			next.Gateway = old.Gateway
 		}
@@ -134,6 +132,17 @@ func plan(stage string, req schema.InstallRequest, m schema.Manifest, old *schem
 		maps.Copy(next.Runtimes, old.Runtimes)
 		next.Skills = slices.Clone(old.Skills)
 		next.MCPs = slices.Clone(old.MCPs)
+		next.Extensions = slices.Clone(old.Extensions)
+		next.ExtensionFiles = maps.Clone(old.ExtensionFiles)
+		next.Plugins = slices.Clone(old.Plugins)
+	}
+	if req.Model != nil {
+		next.Model = *req.Model
+	}
+	if req.Models != nil || req.CatalogReady {
+		next.Models = slices.Clone(req.Models)
+		next.ModelAPIs = req.ModelAPIs
+		next.CatalogReady = req.CatalogReady
 	}
 	d := &deployment{state: next, stage: stage, backupOrcaData: req.BackupOrcaData, changed: map[string]bool{stateName: true, "bin": true, "orca-mcp-plugin": true}}
 	s := &d.state
@@ -153,7 +162,8 @@ func plan(stage string, req schema.InstallRequest, m schema.Manifest, old *schem
 		}
 		d.changed[a.Path] = true
 	}
-	for _, set := range [][]schema.Extra{m.Skills, m.MCPs} {
+	resetAgentReport(s)
+	for _, set := range [][]schema.Extra{m.Skills, m.MCPs, m.Extensions} {
 		for _, x := range set {
 			x.User = false // a transfer cannot claim a protected local namespace
 			if x.Source != "http" {
@@ -169,15 +179,21 @@ func plan(stage string, req schema.InstallRequest, m schema.Manifest, old *schem
 // personal additions or components that were omitted from the transfer.
 func (d *deployment) putExtra(x schema.Extra) bool {
 	dst := &d.state.MCPs
-	if x.Kind == "skill" {
+	switch x.Kind {
+	case "skill":
 		dst = &d.state.Skills
+	case "mcp":
+	default:
+		dst = &d.state.Extensions
 	}
-	i := slices.IndexFunc(*dst, func(old schema.Extra) bool { return strings.EqualFold(old.ID, x.ID) })
+	i := slices.IndexFunc(*dst, func(old schema.Extra) bool { return old.Kind == x.Kind && strings.EqualFold(old.ID, x.ID) })
 	if i < 0 {
 		*dst = append(*dst, x)
 	} else {
 		old := (*dst)[i]
-		if old.User {
+		// Skills and MCPs can be edited directly in the installed tree.
+		// Only an explicit personal document/plugin edit may refresh its copy.
+		if old.User && (!x.User || schema.ExtensionEntry(x.Kind) == "") {
 			return false
 		}
 		if old.Source != "http" {
@@ -191,9 +207,22 @@ func (d *deployment) putExtra(x schema.Extra) bool {
 	return true
 }
 
+func localMCPRuntime(x schema.Extra) string {
+	if x.Runtime != "" || x.Kind != "mcp" || x.Source != "local" {
+		return x.Runtime
+	}
+	switch strings.ToLower(path.Ext(x.Entry)) {
+	case ".js", ".cjs", ".mjs":
+		return "node"
+	case ".py":
+		return "python"
+	}
+	return ""
+}
+
 func (d *deployment) addLocal(ctx context.Context, items []schema.Extra, personal bool) error {
 	for _, x := range items {
-		if !validID(x.ID) || (x.Kind != "skill" && x.Kind != "mcp") {
+		if !validID(x.ID) || (x.Kind != "skill" && x.Kind != "mcp" && schema.ExtensionEntry(x.Kind) == "") {
 			return errors.New("本机扩展的标识无效，请重新添加")
 		}
 		x.User = personal
@@ -207,14 +236,7 @@ func (d *deployment) addLocal(ctx context.Context, items []schema.Extra, persona
 		src := x.Target
 		x.Target = extraPath(x)
 		dest := filepath.Join(d.stage, filepath.FromSlash(x.Target))
-		if x.Kind == "mcp" && x.Runtime == "" {
-			switch strings.ToLower(path.Ext(x.Entry)) {
-			case ".js", ".cjs", ".mjs":
-				x.Runtime = "node"
-			case ".py":
-				x.Runtime = "python"
-			}
-		}
+		x.Runtime = localMCPRuntime(x)
 		if !d.putExtra(x) {
 			continue
 		}
@@ -232,10 +254,7 @@ func (d *deployment) addLocal(ctx context.Context, items []schema.Extra, persona
 				info, err := os.Lstat(filepath.Join(dest, name))
 				if err == nil && info.Mode().IsRegular() {
 					x.Entry = name
-					x.Runtime = "node"
-					if strings.HasSuffix(name, ".py") {
-						x.Runtime = "python"
-					}
+					x.Runtime = localMCPRuntime(x)
 					i := slices.IndexFunc(d.state.MCPs, func(item schema.Extra) bool { return item.ID == x.ID })
 					d.state.MCPs[i] = x
 					break
@@ -297,8 +316,8 @@ func (d *deployment) checkFiles() error {
 	if err := validateManifest(&d.state.Manifest, true, d.state.ReusedOrcaVersion != ""); err != nil {
 		return err
 	}
-	// Verify unchanged components against disk too, in particular when an
-	// extension-only update depends on a runtime installed by an earlier bundle.
+	// Check reused dependencies, but do not let a missing CLI from an older
+	// package block an unrelated update.
 	check := func(root, entry string, exec bool) error {
 		base := d.state.InstallDir
 		if d.changed[root] {
@@ -317,14 +336,45 @@ func (d *deployment) checkFiles() error {
 		}
 		return nil
 	}
-	for _, r := range d.state.Runtimes {
+	required := make(map[string]bool)
+	for _, a := range d.state.Agents {
+		if d.changed[a.Path] {
+			required[a.Runtime] = true
+		}
+	}
+	for _, x := range d.state.MCPs {
+		required[x.Runtime] = true
+	}
+	for id, r := range d.state.Runtimes {
+		if !d.changed[r.Path] && !required[id] {
+			continue
+		}
 		if err := check(r.Path, r.Entry, true); err != nil {
 			return err
 		}
 	}
 	for _, a := range d.state.Agents {
+		if !d.changed[a.Path] {
+			continue
+		}
 		if err := check(a.Path, a.Entry, a.Runtime == ""); err != nil {
 			return err
+		}
+	}
+	for _, x := range d.state.Extensions {
+		if err := check(x.Target, schema.ExtensionEntry(x.Kind), false); err != nil {
+			return err
+		}
+		base := d.state.InstallDir
+		if d.changed[x.Target] {
+			base = d.stage
+		}
+		where, err := localPath(base, x.Target)
+		if err != nil {
+			return err
+		}
+		if err := extensions.ValidateLocal(x, where); err != nil {
+			return fmt.Errorf("扩展「%s」校验失败，%w", x.Name, err)
 		}
 	}
 	for _, x := range d.state.Skills {

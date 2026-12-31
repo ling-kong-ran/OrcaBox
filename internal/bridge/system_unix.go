@@ -20,7 +20,7 @@ func linkDir(target, name string) error { return os.Symlink(target, name) }
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 
-func writeLauncher(dir, _, id string, c command, gateway, key string) error {
+func writeLauncher(dir, _, id string, c command, gateway, key string, profile *launchProfile) error {
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")
 	routes := GatewayURLs(gateway)
@@ -28,11 +28,25 @@ func writeLauncher(dir, _, id string, c command, gateway, key string) error {
 		b.WriteString("if [ -r " + quote(key) + " ]; then\n")
 	}
 	b.WriteString("unset " + strings.Join(providerOverrides, " ") + " OPENAI_BASE_URL ANTHROPIC_BASE_URL\n")
-	if gateway != "" {
-		b.WriteString("export OPENAI_BASE_URL=" + quote(routes.OpenAI) + " ANTHROPIC_BASE_URL=" + quote(routes.Anthropic) + "\n")
-		b.WriteString("if [ -r " + quote(key) + " ]; then\n  export CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1\n")
+	if profile != nil {
+		b.WriteString("unset " + strings.Join(modelOverrides, " ") + "\n")
+		for _, setting := range profile.settings {
+			name, value, _ := strings.Cut(setting, "=")
+			b.WriteString("export " + name + "=" + quote(value) + "\n")
+		}
+		if profile.readySuffix != "" {
+			b.WriteString("[ -f " + quote(key+profile.readySuffix) + " ] || { echo 'Please refresh models in OrcaBox.' >&2; exit 1; }\n")
+		}
+		for _, name := range profile.secrets {
+			b.WriteString("IFS= read -r " + name + " < " + quote(key) + " || exit 1\nexport " + name + "\n")
+		}
+	} else {
+		if gateway != "" {
+			b.WriteString("export OPENAI_BASE_URL=" + quote(routes.OpenAI) + " ANTHROPIC_BASE_URL=" + quote(routes.Anthropic) + "\n")
+			b.WriteString("if [ -r " + quote(key) + " ]; then\n  export CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1\n")
+		}
+		b.WriteString("  IFS= read -r OPENAI_API_KEY < " + quote(key) + " || exit 1\n  export OPENAI_API_KEY " + routes.authName() + "=\"$OPENAI_API_KEY\"\nfi\n")
 	}
-	b.WriteString("  IFS= read -r OPENAI_API_KEY < " + quote(key) + " || exit 1\n  export OPENAI_API_KEY " + routes.authName() + "=\"$OPENAI_API_KEY\"\nfi\n")
 	b.WriteString("exec " + quote(c.path))
 	for _, arg := range c.args {
 		b.WriteString(" " + quote(arg))

@@ -5,6 +5,8 @@ type Preset struct {
 	Name     string   `json:"name"`
 	Gateway  string   `json:"gateway"`
 	ExtraIDs []string `json:"extraIds"`
+	// Packer only. An unspecified preset uses the catalog recommendations.
+	DefaultAgentIDs []string `json:"defaultAgentIds,omitempty"`
 }
 
 type Admin struct {
@@ -22,11 +24,12 @@ type Override struct {
 // Builtin is the only configuration exported into a distributed executable.
 // No installation state, user extras or credentials belong here.
 type Builtin struct {
-	Role    string     `json:"role"`
-	AppKind string     `json:"appKind"`
-	Gateway string     `json:"gateway"`
-	Extras  []Extra    `json:"extras"`
-	Recipes []Override `json:"recipes,omitempty"`
+	Role            string     `json:"role"`
+	AppKind         string     `json:"appKind"`
+	Gateway         string     `json:"gateway"`
+	DefaultAgentIDs []string   `json:"defaultAgentIds,omitempty"`
+	Extras          []Extra    `json:"extras"`
+	Recipes         []Override `json:"recipes,omitempty"`
 }
 
 const (

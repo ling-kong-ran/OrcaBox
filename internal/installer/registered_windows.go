@@ -51,14 +51,17 @@ func readRegistration(key registry.Key, view uint32) (registration, error) {
 	return r, nil
 }
 
-var invalidOrca = errors.New("检测到原有 Orca，但无法在本机核验安装记录和数字签名。请先检查原工作台，已停止自动替换")
+var invalidOrca = errors.New("原有 Orca 的安装记录与程序版本不一致，请先修复工作台")
 
 func findRegisteredDesktop(installDir string) (registeredDesktop, error) {
 	for _, root := range []registry.Key{registry.CURRENT_USER, registry.LOCAL_MACHINE} {
 		for _, view := range []uint32{registry.WOW64_64KEY, registry.WOW64_32KEY} {
 			r, err := readRegistration(root, view)
 			if err != nil {
-				return registeredDesktop{}, invalidOrca
+				if errors.Is(err, registry.ErrNotExist) {
+					return registeredDesktop{}, errors.New("原有 Orca 缺少卸载记录，请先用官方安装程序修复工作台")
+				}
+				return registeredDesktop{}, errors.New("无法读取原有 Orca 的安装记录，请检查当前账户的读取权限")
 			}
 			if r.dir == "" {
 				continue
@@ -84,67 +87,78 @@ func existingManagedDesktop(dir, installDir string) bool {
 func checkRegistration(r registration, installDir string) (registeredDesktop, error) {
 	dir := filepath.Clean(r.dir)
 	if len(filepath.VolumeName(dir)) != 2 || !filepath.IsAbs(dir) || filepath.Dir(dir) == dir {
-		return registeredDesktop{}, invalidOrca
+		return registeredDesktop{}, errors.New("原有 Orca 的安装目录无效，请检查工作台是否仍在本机磁盘上")
 	}
 	if strings.EqualFold(dir, filepath.Join(installDir, "desktop")) && !existingManagedDesktop(dir, installDir) {
 		return registeredDesktop{}, nil
 	}
 	gui := filepath.Join(dir, "Orca.exe")
 	cli := filepath.Join(dir, "resources", "bin", "orca.exe")
-	icon := strings.Trim(strings.TrimSuffix(r.icon, ",0"), `"`)
+	icon := strings.Trim(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(r.icon), ",0")), `"`)
 	if r.displayName != "Orca" || !strings.EqualFold(strings.ReplaceAll(r.publisher, " ", ""), "stablyai") ||
 		!strings.EqualFold(filepath.Clean(icon), gui) || r.version == "" || len(r.version) > 64 || strings.ContainsAny(r.version, "\r\n\x00") {
 		return registeredDesktop{}, invalidOrca
 	}
-	for _, f := range []struct{ name, description string }{{gui, "Orca"}, {cli, "Orca CLI Launcher"}} {
+	for _, f := range []struct{ name, description, label string }{{gui, "Orca", "Orca 主程序"}, {cli, "Orca CLI Launcher", "Orca 命令行程序"}} {
 		resolved, err := filepath.EvalSymlinks(f.name)
-		if err != nil || !strings.EqualFold(resolved, f.name) || !signedOrcaFile(f.name, f.description) {
-			return registeredDesktop{}, invalidOrca
+		if errors.Is(err, os.ErrNotExist) {
+			return registeredDesktop{}, fmt.Errorf("原安装目录缺少 %s，请用官方安装程序修复工作台", f.label)
+		}
+		if err != nil || !strings.EqualFold(resolved, f.name) {
+			return registeredDesktop{}, fmt.Errorf("无法确认 %s 的实际位置，请检查目录权限和重定向设置", f.label)
+		}
+		if err := verifyOrcaFile(f.name, f.description, ""); err != nil {
+			return registeredDesktop{}, fmt.Errorf("%s%w", f.label, err)
 		}
 	}
 	return registeredDesktop{gui: gui, cli: cli, version: r.version, uninstall: r.uninstall}, nil
 }
 
-// Verify Authenticode using only the local trust store. A registry value or
-// an unrelated executable called orca.exe is not sufficient for reuse.
+// Verify Authenticode locally. A registry value or an unrelated executable
+// called orca.exe is not sufficient for reuse.
 func signedOrcaFile(name, description string) bool {
-	return checkOrcaSignature(name, description, "")
+	return verifyOrcaFile(name, description, "") == nil
 }
 
-func checkOrcaSignature(name, description, version string) bool {
+func verifyOrcaFile(name, description, version string) error {
 	if fi, err := os.Lstat(name); err != nil || !fi.Mode().IsRegular() {
-		return false
+		return errors.New("文件无法读取，请检查安装目录和读取权限")
 	}
 	p, err := windows.UTF16PtrFromString(name)
 	if err != nil {
-		return false
+		return errors.New("文件路径无效")
 	}
-	file := windows.WinTrustFileInfo{Size: uint32(unsafe.Sizeof(windows.WinTrustFileInfo{})), FilePath: p}
-	data := windows.WinTrustData{
-		Size: uint32(unsafe.Sizeof(windows.WinTrustData{})), UIChoice: windows.WTD_UI_NONE,
-		UnionChoice: windows.WTD_CHOICE_FILE, FileOrCatalogOrBlobOrSgnrOrCert: unsafe.Pointer(&file),
-		StateAction: windows.WTD_STATEACTION_VERIFY, ProvFlags: windows.WTD_CACHE_ONLY_URL_RETRIEVAL | windows.WTD_REVOCATION_CHECK_NONE,
+	if err := verifyPublisher(p, verifyTrust(p, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, nil)); err != nil {
+		return err
 	}
-	err = windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, &data)
-	data.StateAction = windows.WTD_STATEACTION_CLOSE
-	_ = windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, &data)
-	if err != nil {
-		return false
+	if !orcaProductInfo(name, description, version) {
+		return errors.New("的产品、发布者或版本信息与 Orca 安装记录不符")
 	}
+	return nil
+}
+
+func orcaProductInfo(name, description, version string) bool {
+	got, ok := orcaProductVersion(name, description)
+	return ok && (version == "" || got == version || description == "Orca" && got == version+".0")
+}
+
+// Return an empty version only for a verified legacy launcher. The GUI
+// version is never a substitute for a conflicting launcher version.
+func orcaProductVersion(name, description string) (string, bool) {
 	var zero windows.Handle
 	size, err := windows.GetFileVersionInfoSize(name, &zero)
 	if err != nil || size == 0 || size > 1<<20 {
-		return false
+		return "", false
 	}
 	block := make([]byte, size)
 	blob := unsafe.Pointer(&block[0])
 	if windows.GetFileVersionInfo(name, 0, size, blob) != nil {
-		return false
+		return "", false
 	}
 	var translation *[2]uint16
 	var n uint32
 	if windows.VerQueryValue(blob, `\VarFileInfo\Translation`, unsafe.Pointer(&translation), &n) != nil || n < 4 || translation == nil {
-		return false
+		return "", false
 	}
 	get := func(key string) string {
 		sub := fmt.Sprintf(`\StringFileInfo\%04x%04x\%s`, translation[0], translation[1], key)
@@ -154,6 +168,17 @@ func checkOrcaSignature(name, description, version string) bool {
 		}
 		return windows.UTF16ToString(unsafe.Slice(chars, n))
 	}
-	return get("ProductName") == "Orca" && get("FileDescription") == description && strings.EqualFold(strings.ReplaceAll(get("CompanyName"), " ", ""), "stablyai") &&
-		(version == "" || get("ProductVersion") == version)
+	product, company, fileVersion := get("ProductName"), get("CompanyName"), get("ProductVersion")
+	// Early signed .NET launchers have no assembly attributes. Their
+	// original filename identifies the role, but only the signed desktop
+	// can attest to the release version. Restrict this metadata fallback
+	// to known Orca signing certificates, even on an online machine.
+	if description == "Orca CLI Launcher" && product == "" && company == "" &&
+		strings.TrimSpace(get("FileDescription")) == "" && (fileVersion == "" || fileVersion == "0.0.0.0") &&
+		strings.EqualFold(get("OriginalFilename"), "orca.exe") && strings.EqualFold(get("InternalName"), "orca.exe") {
+		p, err := windows.UTF16PtrFromString(name)
+		return "", err == nil && offlineOrcaTrust(p, orcaRoots)
+	}
+	match := product == "Orca" && get("FileDescription") == description && strings.EqualFold(strings.ReplaceAll(company, " ", ""), "stablyai")
+	return fileVersion, match && (description != "Orca CLI Launcher" || fileVersion != "")
 }

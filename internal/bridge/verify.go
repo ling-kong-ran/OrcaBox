@@ -158,7 +158,7 @@ func Verify(ctx context.Context, s *schema.State, report func(string)) []string 
 		report = func(string) {}
 	}
 	var warnings []string
-	for _, a := range s.Agents {
+	for _, a := range s.ServiceAgents() {
 		if ctx.Err() != nil {
 			break
 		}

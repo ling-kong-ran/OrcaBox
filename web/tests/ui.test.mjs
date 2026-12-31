@@ -10,7 +10,25 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {html} from '../js/ui/html.js'
 import {packRequest, pendingPack} from '../js/ui/pending.js'
+import {placement} from '../js/ui/spotlight.js'
 import {publish} from '../js/store.js'
+
+test('spotlight keeps the callout and highlighted area separate', () => {
+  for (const [width, height] of [[320, 640], [420, 520], [700, 600], [900, 700], [1280, 720]]) {
+    const card = {width: Math.min(width - 24, 342), height: 204}
+    for (const left of [20, width / 2 - 45, width - 110]) {
+      for (const top of [80, height / 2 - 20, height - 64]) {
+        const box = {left, top, right: left + 90, bottom: top + 40}
+        const p = placement(box, card, width, height, 64, height - 4)
+        assert.ok(p.x >= 0 && p.x + card.width <= width && p.y >= 0 && p.y + card.height <= height)
+        assert.ok(p.left <= left && p.right >= box.right && p.top <= top && p.bottom >= box.bottom)
+        assert.ok(p.right < p.x || p.left > p.x + card.width || p.bottom < p.y || p.top > p.y + card.height)
+      }
+    }
+    const grid = placement({left: 12, top: 74, right: width - 12, bottom: 2000}, card, width, height, 64, height - 100)
+    assert.ok(grid.bottom > grid.top && grid.bottom < grid.y && grid.y + card.height <= height)
+  }
+})
 
 test('only trusted nested templates can add markup', () => {
   const value = `"><b>'&</b>`
@@ -67,6 +85,10 @@ test('desktop views and controls', {skip: !chrome && 'CHROME not set'}, async t 
     ['offline-installer', 'user', 320, 640],
     ['offline-installer', 'admin', 900, 768, 'waiting'],
     ['offline-installer', 'user', 320, 640, 'waiting-replay'],
+    ['offline-installer', 'admin', 900, 700, 'stop-orca'],
+    ['offline-installer', 'user', 320, 640, 'stop-orca'],
+    ['offline-installer', 'admin', 900, 700, 'committing'],
+    ['offline-installer', 'user', 320, 640, 'committing'],
     ['offline-installer', 'admin', 960, 840, 'native'],
     ['offline-installer', 'user', 320, 640, 'native'],
     ['offline-installer', 'admin', 960, 840, 'upgrade'],
@@ -74,7 +96,37 @@ test('desktop views and controls', {skip: !chrome && 'CHROME not set'}, async t 
     ['offline-installer', 'admin', 900, 768, 'autosave'],
     ['offline-installer', 'user', 320, 640, 'autosave'],
     ['offline-installer', 'admin', 900, 768, 'gateway'],
+    ['offline-installer', 'admin', 900, 768, 'agent-scope'],
+    ['offline-installer', 'user', 320, 640, 'agent-scope'],
+    ['online-packer', 'admin', 900, 768, 'team-extensions'],
+    ['offline-installer', 'admin', 320, 640, 'team-extensions'],
+    ['offline-installer', 'user', 320, 640, 'plugin-review'],
+    ['online-packer', 'admin', 900, 768, 'agent-defaults'],
+    ['online-packer', 'admin', 320, 640, 'agent-defaults'],
+    ['online-packer', 'user', 320, 640, 'agent-defaults'],
+    ['offline-installer', 'admin', 900, 768, 'zip-inventory'],
+    ['offline-installer', 'admin', 320, 640, 'zip-inventory'],
+    ['offline-installer', 'user', 320, 640, 'zip-inventory'],
+    ['offline-installer', 'admin', 900, 768, 'guide'],
+    ['offline-installer', 'user', 320, 640, 'guide'],
+    ['offline-installer', 'user', 600, 710, 'guide-skipped'],
+    ['offline-installer', 'user', 320, 640, 'guide-empty'],
+    ['offline-installer', 'admin', 900, 768, 'guide-installed'],
+    ['offline-installer', 'user', 320, 640, 'guide-installed'],
+    ['online-packer', 'admin', 320, 640, 'guide'],
+    ['online-packer', 'user', 960, 800, 'guide'],
+    ['offline-installer', 'user', 320, 640, 'desktop-issue'],
     ['offline-installer', 'user', 320, 640, 'gateway'],
+    ['offline-installer', 'admin', 900, 768, 'model'],
+    ['offline-installer', 'user', 320, 640, 'model'],
+    ['offline-installer', 'admin', 900, 768, 'catalog-cache'],
+    ['offline-installer', 'user', 320, 640, 'catalog-cache'],
+    ['offline-installer', 'admin', 900, 768, 'catalog-search'],
+    ['offline-installer', 'user', 320, 640, 'catalog-search'],
+    ['offline-installer', 'admin', 900, 700, 'dialog-model'],
+    ['offline-installer', 'user', 320, 640, 'dialog-model'],
+    ['offline-installer', 'admin', 900, 768, 'dialog-restart'],
+    ['offline-installer', 'user', 320, 640, 'dialog-restart'],
     ['offline-installer', 'admin', 900, 768, 'sync'],
     ['offline-installer', 'user', 320, 640, 'sync']
   ]) await t.test(`${view} ${role} ${width}×${height} ${scenario}`, async t => {

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"orcabox/internal/localfs"
 )
 
 // Some npm CLIs consist of a small wrapper and a set of platform packages.
@@ -153,7 +155,7 @@ func (b *builder) nativeNPM(dest string, pkg npmPackage, variant nativeRelease) 
 	if err = os.Remove(dest); err != nil {
 		return executable{}, err
 	}
-	if err = os.Rename(dir, dest); err != nil {
+	if err = localfs.ReplaceFile(dir, dest); err != nil {
 		return executable{}, err
 	}
 	return executable{version: pkg.Version, entry: entry}, nil

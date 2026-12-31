@@ -144,6 +144,14 @@ func runSkillCommand(parent context.Context, exe string, s *schema.State, run fu
 	}
 	cmd := localCommand(ctx, exe, append([]string{"skills", "install"}, args...)...)
 	cmd.Dir = s.InstallDir
+	attachLocalProfile(cmd, s.InstallDir)
+	var out limitedOutput
+	cmd.Stdout = &out
+	err := run(cmd)
+	return out.Bytes(), err
+}
+
+func attachLocalProfile(cmd *exec.Cmd, installDir string) {
 	// The CLI must see the local profile, but no inherited runtime, pairing,
 	// API credentials or agent-specific overrides. It ships its own runtime.
 	cmd.Env = append(cmd.Env, "NPM_CONFIG_OFFLINE=true")
@@ -155,10 +163,6 @@ func runSkillCommand(parent context.Context, exe string, s *schema.State, run fu
 			cmd.Env = append(cmd.Env, name+"="+value)
 		}
 	}
-	paths := append(systemPaths(), filepath.Join(s.InstallDir, "bin"))
+	paths := append(systemPaths(), filepath.Join(installDir, "bin"))
 	cmd.Env = append(cmd.Env, "PATH="+strings.Join(paths, string(os.PathListSeparator)))
-	var out limitedOutput
-	cmd.Stdout = &out
-	err := run(cmd)
-	return out.Bytes(), err
 }

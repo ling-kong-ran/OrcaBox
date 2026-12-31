@@ -29,10 +29,22 @@ func TestRegisteredUpgradeSignatures(t *testing.T) {
 	if !strings.EqualFold(cli, current.cli) || current.version == "" {
 		t.Fatal("unexpected local Orca registration")
 	}
+	pin, err := pinWorkbench(current.gui)
+	must(t, err)
+	must(t, pin.Close())
 	bad := current
 	bad.version = "999.999.999"
 	if signedOrcaVersion(bad) {
 		t.Fatal("accepted a registry version different from the signed launcher")
+	}
+	if launcher, ok := orcaProductVersion(current.cli, "Orca CLI Launcher"); ok && launcher != "" {
+		gui, _ := orcaProductVersion(current.gui, "Orca")
+		if reported := strings.TrimSuffix(gui, ".0"); reported != launcher {
+			bad.version = reported
+			if signedOrcaVersion(bad) {
+				t.Fatal("accepted approximate GUI version over signed launcher")
+			}
+		}
 	}
 	if !validUpdateLocation(current, root) {
 		t.Fatal("registered path and signed uninstaller did not pass verification")
@@ -60,7 +72,18 @@ func TestRegisteredUpgradeSignatures(t *testing.T) {
 	err = writePayload(setup, src, 0600)
 	must(t, src.Close())
 	must(t, err)
-	must(t, verifyOrcaUpdate(current, root, setup, &pkg))
+	path, err := windows.UTF16PtrFromString(setup)
+	must(t, err)
+	// Simulate a Windows image with no cached root for this publisher.
+	must(t, verifyPublisher(path, windows.Errno(windows.CERT_E_UNTRUSTEDROOT)))
+	var d deployment
+	defer d.releaseSetup()
+	start := time.Now()
+	must(t, d.verifyPinnedUpdate(current, root, setup, &pkg))
+	first := time.Since(start)
+	start = time.Now()
+	must(t, d.verifyPinnedUpdate(current, root, setup, &pkg))
+	t.Logf("Signature and digest: %s. Recheck with same protected handle: %s.", first, time.Since(start))
 	wrong := pkg
 	wrong.Version = "999.999.999"
 	if verifyOrcaUpdate(current, root, setup, &wrong) == nil {
@@ -72,6 +95,29 @@ func TestRegisteredUpgradeSignatures(t *testing.T) {
 		t.Fatal("accepted an incorrect package hash")
 	}
 	t.Log("Verified signed local Orca", current.version, "and bundled setup", pkg.Version)
+}
+
+func TestStagedSetupPin(t *testing.T) {
+	dir := physicalTempDir(t)
+	setup := filepath.Join(dir, "local setup.exe")
+	put(t, setup, "fixture")
+	pkg := schema.Payload{Version: "1.2.3", SHA256: digest("fixture")}
+	var d deployment
+	defer d.releaseSetup()
+	check := func() error { return verifySetup(setup, pkg.SHA256) }
+	must(t, d.pinSetup(setup, pkg, check))
+	if !d.sameSetup(setup, pkg) || d.sameSetup(setup, schema.Payload{}) || d.sameSetup(setup+".other", pkg) {
+		t.Fatal("incorrect file or version match")
+	}
+	if os.WriteFile(setup, []byte("changed"), 0600) == nil || os.Remove(setup) == nil || os.Rename(setup, setup+".moved") == nil {
+		t.Fatal("a staged executable was mutable after verification")
+	}
+	d.releaseSetup()
+	must(t, os.WriteFile(setup, []byte("changed"), 0600))
+	if d.sameSetup(setup, pkg) || d.pinSetup(setup, pkg, check) == nil || d.setupPin != nil {
+		t.Fatal("verification result was reused after releasing the file")
+	}
+	must(t, os.Remove(setup))
 }
 
 func TestOrcaUpgradeVersionOrder(t *testing.T) {
@@ -231,9 +277,9 @@ func TestPlanRegisteredUpgrade(t *testing.T) {
 				t.Fatal("explicit upgrade should be scheduled only for publication")
 			}
 			f.assertUnchanged(t)
-			must(t, f.d.publish())
+			must(t, f.d.publish(nil))
 			want := []string{"find", "verify staged", "running", "backup", "find", "verify staged", "running", "apply", "find"}
-			if !slices.Equal(f.calls, want) || !slices.Equal(progress, []int{64, 68, 70, 71}) {
+			if !slices.Equal(f.calls, want) || !slices.Equal(progress, []int{64, 68, 69, 70, 71}) {
 				t.Fatalf("unexpected upgrade sequence %v / %v", f.calls, progress)
 			}
 			saved, err := Detect(f.d.state.InstallDir)
@@ -341,7 +387,7 @@ func TestUpgradeFailureRestoresDeploymentAndRetainsBackup(t *testing.T) {
 			case "replaced setup":
 				put(t, f.staged, "tampered after verification")
 			}
-			err := f.d.publish()
+			err := f.d.publish(nil)
 			if err == nil || !strings.Contains(err.Error(), f.backup) {
 				t.Fatalf("failed upgrade did not identify its backup: %v", err)
 			}
@@ -385,7 +431,7 @@ func TestInPlaceUpgradeBeforeAgentSwitch(t *testing.T) {
 				return nil
 			}
 			must(t, planUpgrade(context.Background(), f.d, reporter(nil), f.ops))
-			err := f.d.publish()
+			err := f.d.publish(nil)
 			if !called || f.d.changed["orca"] || f.d.state.OrcaBackupDir != "" {
 				t.Fatalf("unexpected upgrade plan %v, %v", f.calls, err)
 			}
@@ -441,13 +487,13 @@ func TestConfirmedQuitOnlyAfterVerifyingUpdate(t *testing.T) {
 			}
 			if scenario == "reopened" {
 				f.busy = true
-				if err := f.d.publish(); !errors.Is(err, errOrcaRunning) || slices.Contains(f.calls, "apply") {
+				if err := f.d.publish(nil); !errors.Is(err, errOrcaRunning) || slices.Contains(f.calls, "apply") {
 					t.Fatalf("updated while desktop reopened: %v", err)
 				}
 				f.assertUnchanged(t)
 				return
 			}
-			must(t, f.d.publish())
+			must(t, f.d.publish(nil))
 			if !slices.Contains(f.calls, "apply") {
 				t.Fatal("verified update was not applied")
 			}
@@ -628,7 +674,7 @@ func TestUpgradeRechecksAfterSignatureVerification(t *testing.T) {
 	}
 	f.ops.activity = func(string, bool) (bool, error) { t.Fatal("late check requested another close"); return false, nil }
 	must(t, planUpgrade(context.Background(), f.d, reporter(nil), f.ops))
-	if err := f.d.publish(); !errors.Is(err, errOrcaRunning) || slices.Contains(f.calls, "apply") {
+	if err := f.d.publish(nil); !errors.Is(err, errOrcaRunning) || slices.Contains(f.calls, "apply") {
 		t.Fatalf("late reopen: %v (%v)", err, f.calls)
 	}
 	f.assertUnchanged(t)

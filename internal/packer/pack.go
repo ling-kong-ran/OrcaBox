@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,15 +61,17 @@ func Supported(r schema.Recipe) bool {
 	switch r.Carrier {
 	case "npm_bundle":
 		return npmSpec.MatchString(r.Package)
-	case "github_release":
-		return r.Package == "aaif-goose/goose" && r.Command == "goose"
+	case "github_release", "installer_capture":
+		return trustedArtifact(r)
 	case "python_wheel":
 		return pySpec.MatchString(r.Package)
-	case "installer_capture":
-		return r.ID == "antigravity" || r.ID == "kiro" || r.ID == "cursor-cli" || r.ID == "muse-code"
 	default:
 		return false
 	}
+}
+
+func supportsPlatform(platforms []string, target string) bool {
+	return len(platforms) == 0 || slices.Contains(platforms, target)
 }
 
 func validate(req schema.PackRequest) error {
@@ -88,7 +91,7 @@ func validate(req schema.PackRequest) error {
 		}
 	case "update-ext":
 		if len(req.Extras) == 0 {
-			return fmt.Errorf("请先添加要打包的技能或 MCP")
+			return fmt.Errorf("请先添加要打包的扩展")
 		}
 	default:
 		return fmt.Errorf("未知的离线包类型")
@@ -98,8 +101,12 @@ func validate(req schema.PackRequest) error {
 		if !Supported(r) {
 			return fmt.Errorf("%s 暂不支持离线打包", r.Name)
 		}
-		if r.Carrier == "installer_capture" && req.TargetOS == "windows" && (r.ID == "kiro" || r.ID == "cursor-cli") {
-			return fmt.Errorf("%s 仅支持打包到 macOS 和 Linux，请调整选择", r.Name)
+		platforms := r.Platforms
+		if trustedArtifact(r) {
+			platforms = artifacts()[r.ID].Platforms
+		}
+		if !supportsPlatform(platforms, req.TargetOS) {
+			return fmt.Errorf("%s 暂不支持目标系统，请调整选择", r.Name)
 		}
 		id, cmd := "agent/"+strings.ToLower(r.ID), "cmd/"+strings.ToLower(r.Command)
 		if seen[id] || seen[cmd] {
@@ -281,11 +288,9 @@ func (b *builder) agent(r schema.Recipe) error {
 	switch r.Carrier {
 	case "npm_bundle":
 		exe, err = b.npm(local, r.Package, r.Command)
-	case "github_release":
-		exe, err = b.goose(local)
 	case "python_wheel":
 		exe, err = b.python(local, r.Package, r.Command)
-	case "installer_capture":
+	case "github_release", "installer_capture":
 		exe, err = b.capture(local, r.ID)
 	}
 	if err != nil {
@@ -334,10 +339,13 @@ func (b *builder) extra(x schema.Extra) error {
 	}
 	x.Target = dest
 	b.sources = append(b.sources, source{local, dest, path.Join(dest, x.Entry)})
-	if x.Kind == "skill" {
+	switch x.Kind {
+	case "skill":
 		b.m.Skills = append(b.m.Skills, x)
-	} else {
+	case "mcp":
 		b.m.MCPs = append(b.m.MCPs, x)
+	default:
+		b.m.Extensions = append(b.m.Extensions, x)
 	}
 	return nil
 }

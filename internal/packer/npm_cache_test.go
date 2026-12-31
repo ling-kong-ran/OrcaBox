@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"orcabox/internal/bundlezip"
 	"orcabox/internal/schema"
 )
 
@@ -401,6 +402,65 @@ func BenchmarkPreparedNPMRestore(b *testing.B) {
 		}
 		if err := z.Close(); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func TestPreparedLargeDependencyUsesCachedZstandard(t *testing.T) {
+	b, pkg, dir := npmCacheFixture(t)
+	data := bytes.Repeat([]byte("export default {value: 'local'}\n"), 24000)
+	cacheTestWrite(t, filepath.Join(dir, cacheTestEntry), data)
+	b.saveNPM(dir, pkg)
+	target := t.TempDir()
+	b.npmBundles = nil
+	if !b.restoreNPM(target, pkg) {
+		t.Fatal("cannot restore Zstandard dependency")
+	}
+	b.sources = []source{{target, "agents/demo", "agents/demo/" + cacheTestEntry}}
+	out, err := b.archive(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var packed []byte
+	for _, file := range []string{b.npmBundles[target].archive, out} {
+		z, err := zip.OpenReader(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer z.Close()
+		bundlezip.ConfigureReader(&z.Reader)
+		found := false
+		for _, entry := range z.File {
+			if !strings.HasSuffix(entry.Name, cacheTestEntry) {
+				continue
+			}
+			if entry.Method != bundlezip.Zstandard {
+				t.Fatal("unexpected method", entry.Method)
+			}
+			raw, err := entry.OpenRaw()
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload, err := io.ReadAll(raw)
+			if err != nil || packed != nil && !bytes.Equal(packed, payload) {
+				t.Fatal("changed cached compressed stream", err)
+			}
+			packed = payload
+			reader, err := entry.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(reader)
+			if err != nil || !bytes.Equal(got, data) {
+				t.Fatal("invalid payload", err)
+			}
+			if err = reader.Close(); err != nil {
+				t.Fatal(err)
+			}
+			found = true
+		}
+		if !found {
+			t.Fatal("missing payload")
 		}
 	}
 }

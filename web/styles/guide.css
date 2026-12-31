@@ -1,0 +1,89 @@
+.bar .guide-open { margin-left: auto; margin-right: 16px; gap: 5px; font-weight: 500 }
+.guide {
+  position: fixed; inset: 0; z-index: 9; overflow: hidden;
+  pointer-events: none; isolation: isolate;
+}
+body:has(dialog[open]) .guide { display: none }
+/* Match the opening to the ring. Clicking the shade can dismiss the tour,
+   never an install or update button underneath. */
+.guide-mask {
+  position: absolute; inset: 0; pointer-events: auto;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+    var(--guide-left) var(--guide-top), var(--guide-left) var(--guide-bottom),
+    var(--guide-right) var(--guide-bottom), var(--guide-right) var(--guide-top),
+    var(--guide-left) var(--guide-top), 0 0);
+}
+.guide-spot {
+  position: absolute; left: var(--guide-left); top: var(--guide-top);
+  width: calc(var(--guide-right) - var(--guide-left));
+  height: calc(var(--guide-bottom) - var(--guide-top));
+  border-radius: 13px; box-shadow: 0 0 0 2px white, 0 0 0 4px #968aff, 0 0 0 110vmax #0b1022a8;
+}
+.guide-spot::after {
+  content: ''; position: absolute; inset: -3px; border-radius: inherit;
+  animation: guide-pulse 2.2s ease-out infinite;
+}
+@keyframes guide-pulse {
+  0% { box-shadow: 0 0 0 0 #c0baff90 }
+  72%, 100% { box-shadow: 0 0 0 10px #c0baff00 }
+}
+.guide-card {
+  position: absolute; left: var(--guide-x); top: var(--guide-y);
+  width: min(342px, 100% - 24px); padding: 18px 20px 17px;
+  background: #fff; color: var(--ink); border-radius: 18px; text-align: left;
+  box-shadow: 0 18px 54px #060b2033, 0 3px 10px #060b201a;
+  pointer-events: auto; font-size: 13.5px; overflow-wrap: anywhere;
+}
+.guide-card::before {
+  content: ''; width: 16px; height: 16px; background: #fff;
+  position: absolute; transform: translate(-50%, -50%) rotate(45deg);
+  border-radius: 3px; pointer-events: none;
+}
+.guide[data-side=above] .guide-card::before { top: 100%; left: var(--guide-arrow) }
+.guide[data-side=below] .guide-card::before { top: 0; left: var(--guide-arrow) }
+.guide[data-side=left] .guide-card::before { top: var(--guide-arrow); left: 100% }
+.guide[data-side=right] .guide-card::before { top: var(--guide-arrow); left: 0 }
+.guide-offscreen .guide-spot, .guide-offscreen .guide-card::before { display: none }
+.guide-offscreen .guide-mask { background: #0b1022a8; clip-path: none }
+.guide-top, .guide-actions { display: flex; gap: 10px; align-items: center }
+.guide-top { justify-content: space-between }
+.guide-counter {
+  display: inline-flex; align-items: center; gap: 7px; padding: 3px 9px;
+  color: #4338ca; background: var(--violet); border-radius: 8px;
+  font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.guide-counter b { font-weight: 650 }
+.guide-skip { gap: 4px; margin-right: -4px; font-size: 12px; font-weight: 500 }
+.guide-title { margin: 10px 0 5px; font-size: 18px; letter-spacing: -.02em }
+#guide-help { line-height: 1.7; color: var(--sub) }
+.guide-actions { margin-top: 17px }
+.guide-dots { display: flex; gap: 4px; margin-right: auto }
+.guide-dots i { height: 5px; width: 5px; border-radius: 5px; background: #e0e4ed }
+.guide-dots .done { background: #b6b3fa }
+.guide-dots .current { width: 17px; background: var(--accent) }
+.guide-next {
+  background: var(--accent); color: white; border: 0;
+  font-weight: 600; padding: 8px 16px; border-radius: 10px;
+}
+.guide-next:hover { background: #4338ca }
+.guide-next:focus-visible { outline: 2px solid #a5b4fc }
+@media (max-width: 520px) {
+  .bar .guide-open { padding: 6px; margin-right: 6px }
+  .guide-open span { display: none }
+}
+@media (max-width: 355px) {
+  .bar .brand { font-size: 0; gap: 0 }
+  .guide-actions { gap: 5px }
+  .guide-next { padding: 7px 12px }
+}
+@media (max-width: 379px), (max-height: 560px) {
+  .guide-card { padding: 14px 16px; font-size: 13px }
+  .guide-title { margin: 7px 0 4px; font-size: 16px }
+  .guide-actions { margin-top: 11px }
+}
+@media (max-height: 360px) {
+  #guide-help { max-height: 17vh; overflow: auto }
+  .guide-card { padding-block: 8px }
+  .guide-title { font-size: 14px; margin-block: 2px }
+  .guide-actions { margin-top: 6px }
+}

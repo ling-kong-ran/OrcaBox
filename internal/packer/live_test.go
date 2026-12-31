@@ -53,12 +53,6 @@ func TestLiveSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	switch which {
-	case "cursor-cli", "kiro", "antigravity", "muse-code":
-		exe, err = b.capture(dir, which)
-	case "goose":
-		exe, err = b.goose(dir)
-	case "hermes":
-		exe, err = b.python(dir, "hermes-agent", "hermes")
 	case "uvx":
 		exe, err = b.python(dir, "mcp-server-time", "")
 	case "node", "python", "bun":
@@ -73,14 +67,21 @@ func TestLiveSource(t *testing.T) {
 		if err = json.Unmarshal(recipes.Agents, &list); err != nil {
 			t.Fatal(err)
 		}
-		pkg, cmd := which, ""
-		for _, r := range list {
-			if r.Carrier == "npm_bundle" && (which == r.ID || which == r.Package) {
-				pkg, cmd = r.Package, r.Command
+		r := schema.Recipe{Carrier: "npm_bundle", Package: which}
+		for _, known := range list {
+			if which == known.ID || which == known.Package {
+				r = known
 				break
 			}
 		}
-		exe, err = b.npm(dir, pkg, cmd)
+		switch r.Carrier {
+		case "python_wheel":
+			exe, err = b.python(dir, r.Package, r.Command)
+		case "github_release", "installer_capture":
+			exe, err = b.capture(dir, r.ID)
+		default:
+			exe, err = b.npm(dir, r.Package, r.Command)
+		}
 	}
 	if err != nil {
 		t.Fatal(err)

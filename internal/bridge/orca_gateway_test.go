@@ -42,10 +42,10 @@ func TestGatewayWritesOnlySelectedOrcaAgentVariables(t *testing.T) {
 	}
 	ids := []string{"claude", "codex"}
 	endpoint := "https://example.invalid/prefix/v1"
-	if _, err := mergeOrcaEnv(original, ids, endpoint, ""); err == nil {
+	if _, err := mergeOrcaEnv(original, ids, endpoint, "", nil, false); err == nil {
 		t.Fatal("URL-only preset redirected existing credentials")
 	}
-	next, err := mergeOrcaEnv(original, ids, endpoint, "new=key")
+	next, err := mergeOrcaEnv(original, ids, endpoint, "new=key", nil, false)
 	must(t, err)
 	for _, id := range ids {
 		got := next[id]
@@ -58,12 +58,12 @@ func TestGatewayWritesOnlySelectedOrcaAgentVariables(t *testing.T) {
 	if original["codex"]["OPENAI_API_KEY"] != "old" || original["claude"]["ANTHROPIC_API_KEY"] != "old" {
 		t.Fatal("mutated the preflight snapshot")
 	}
-	again, err := mergeOrcaEnv(next, ids, endpoint, "new=key")
+	again, err := mergeOrcaEnv(next, ids, endpoint, "new=key", nil, false)
 	must(t, err)
 	if !sameOrcaEnv(again, next) {
 		t.Fatal("non-idempotent gateway plan")
 	}
-	native, err := mergeOrcaEnv(next, ids, "", "native")
+	native, err := mergeOrcaEnv(next, ids, "", "native", nil, false)
 	must(t, err)
 	for _, id := range ids {
 		got := native[id]
@@ -76,14 +76,15 @@ func TestGatewayWritesOnlySelectedOrcaAgentVariables(t *testing.T) {
 		t.Fatal("unrelated setting changed")
 	}
 	original["codex"]["ANTHROPIC_CUSTOM_HEADERS"] = "Authorization: test"
-	if _, err := mergeOrcaEnv(original, ids, endpoint, "new=key"); err == nil {
+	if _, err := mergeOrcaEnv(original, ids, endpoint, "new=key", nil, false); err == nil {
 		t.Fatal("would send a user's custom header to a different host")
 	}
 }
 
 // Exercise the authenticated, newline-framed local protocol entirely in memory.
 func TestOrcaSettingsProtocol(t *testing.T) {
-	for _, scenario := range []string{"ok", "remote only", "wrong process", "wrong response", "wrong runtime", "refused", "ignored update", "concurrent", "stale", "offline", "isolated"} {
+	for _, scenario := range []string{"ok", "legacy", "keepalive", "dropped read", "runtime_unavailable", "runtime_busy",
+		"busy write", "remote only", "wrong process", "wrong response", "wrong runtime", "refused", "ignored update", "concurrent", "stale", "offline", "isolated"} {
 		t.Run(scenario, func(t *testing.T) {
 			home := tempProfile(t)
 			t.Setenv("APPDATA", home)
@@ -105,6 +106,10 @@ func TestOrcaSettingsProtocol(t *testing.T) {
 			}
 			metadata := map[string]any{"runtimeId": "fixture", "pid": 42, "authToken": "private-test-token",
 				"transports": []any{map[string]string{"kind": "websocket", "endpoint": "never"}, map[string]string{"kind": connType, "endpoint": "local"}}}
+			if scenario == "legacy" {
+				delete(metadata, "transports")
+				metadata["transport"] = map[string]string{"kind": kind, "endpoint": "local"}
+			}
 			b, err := json.Marshal(metadata)
 			must(t, err)
 			if scenario != "offline" {
@@ -135,6 +140,23 @@ func TestOrcaSettingsProtocol(t *testing.T) {
 					}
 					if json.NewDecoder(server).Decode(&req) != nil || req.AuthToken != "private-test-token" || req.ID == "" {
 						return
+					}
+					if call == 1 && scenario == "dropped read" {
+						return
+					}
+					if call == 1 && (scenario == "runtime_busy" || scenario == "runtime_unavailable") ||
+						scenario == "busy write" && req.Method == "settings.update" {
+						code := scenario
+						if scenario == "busy write" {
+							code = "runtime_busy"
+						}
+						_ = json.NewEncoder(server).Encode(map[string]any{
+							"id": req.ID, "ok": false, "error": map[string]string{"code": code, "message": "private-error"},
+						})
+						return
+					}
+					if scenario == "keepalive" {
+						_ = json.NewEncoder(server).Encode(map[string]bool{"_keepalive": true})
 					}
 					reply := map[string]any{"agentDefaultEnv": env}
 					switch req.Method {
@@ -183,12 +205,27 @@ func TestOrcaSettingsProtocol(t *testing.T) {
 			s := sample(t)
 			s.Isolated = scenario == "isolated"
 			err = SyncOrcaGateway(ctx, s, "synthetic-secret", desktop, dial, false)
-			if scenario == "ok" {
+			switch scenario {
+			case "dropped read", "runtime_busy", "runtime_unavailable":
+				must(t, err)
+				if calls != 6 {
+					t.Errorf("expected one extra read, got %d calls", calls)
+				}
+				return
+			case "ok", "legacy", "keepalive":
 				must(t, err)
 				if calls != 5 {
 					t.Errorf("expected two reads, one batch, durable commit and verification, got %d calls", calls)
 				}
 				return
+			case "busy write":
+				if calls != 3 {
+					t.Fatal("write was replayed")
+				}
+			case "wrong runtime", "wrong response", "refused":
+				if calls != 1 {
+					t.Fatal("permanent refusal or identity mismatch was retried")
+				}
 			}
 			if scenario == "isolated" {
 				must(t, err)

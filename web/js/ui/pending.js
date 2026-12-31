@@ -35,7 +35,7 @@ export function pendingInfo(p) {
       <summary>上次打包详情</summary>
       ${names.length > 2 ? html`<p>${names.join('、')}</p>` : ''}
       <p>输出目录 · ${p.outputDir}</p>
-      ${p.packType !== 'update-agents' ? html`<p>继续时会使用当前的技能与 MCP 配置。</p>` : ''}
+      ${p.packType !== 'update-agents' ? html`<p>继续时会使用当前的扩展配置。</p>` : ''}
     </details>
   </div>`
 }

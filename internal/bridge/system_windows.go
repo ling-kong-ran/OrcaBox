@@ -94,20 +94,21 @@ func addPathDir(bin string) error {
 	return nil
 }
 
-func writeLauncher(dir, root, id string, c command, gateway, key string) error {
+func writeLauncher(dir, root, id string, c command, gateway, key string, profile *launchProfile) error {
 	if strings.ContainsAny(c.path+key+gateway+strings.Join(c.args, ""), "\"\x00\r\n") {
 		return errors.New("启动路径包含无效字符")
 	}
 	escape := func(v string) string { return strings.ReplaceAll(v, "%", "%%") }
 	// cmd.exe may be using an OEM code page. Let it resolve the installation
 	// and profile prefixes as Unicode values instead of embedding their bytes.
-	profile := "%LOCALAPPDATA%"
+	configRoot := "%LOCALAPPDATA%"
 	if os.Getenv("LOCALAPPDATA") == "" {
-		profile = "%APPDATA%"
+		configRoot = "%APPDATA%"
 	}
-	key = profile + `\OrcaBox\credentials\` + filepath.Base(key)
+	key = configRoot + `\OrcaBox\credentials\` + filepath.Base(key)
 	var b strings.Builder
 	b.WriteString("@echo off\r\nsetlocal DisableDelayedExpansion\r\n")
+	legacy := profile == nil
 	routes := GatewayURLs(gateway)
 	if gateway == "" {
 		b.WriteString(`if not exist "` + key + "\" goto run\r\n")
@@ -115,15 +116,32 @@ func writeLauncher(dir, root, id string, c command, gateway, key string) error {
 	for _, name := range providerOverrides {
 		b.WriteString("set \"" + name + "=\"\r\n")
 	}
-	b.WriteString("set \"OPENAI_BASE_URL=" + escape(routes.OpenAI) + "\"\r\n")
-	b.WriteString("set \"ANTHROPIC_BASE_URL=" + escape(routes.Anthropic) + "\"\r\n")
-	b.WriteString(`if not exist "` + key + "\" goto run\r\n")
-	// Redirection keeps the key out of command lines and script text.
-	for _, name := range []string{"OPENAI_API_KEY", routes.authName()} {
-		b.WriteString(`set /p "` + name + `="<"` + key + "\" || exit /b 1\r\n")
+	if profile == nil {
+		profile = &launchProfile{
+			settings: []string{"OPENAI_BASE_URL=" + routes.OpenAI, "ANTHROPIC_BASE_URL=" + routes.Anthropic},
+			secrets:  []string{"OPENAI_API_KEY", routes.authName()},
+		}
+	} else {
+		b.WriteString("set \"OPENAI_BASE_URL=\"\r\nset \"ANTHROPIC_BASE_URL=\"\r\n")
+		for _, name := range modelOverrides {
+			b.WriteString("set \"" + name + "=\"\r\n")
+		}
 	}
-	if gateway != "" {
-		b.WriteString("set \"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1\"\r\n")
+	for _, setting := range profile.settings {
+		b.WriteString("set \"" + escape(setting) + "\"\r\n")
+	}
+	if len(profile.secrets) > 0 {
+		if profile.readySuffix != "" {
+			b.WriteString(`if not exist "` + key + profile.readySuffix + "\" (echo Please refresh models in OrcaBox. 1>&2 & exit /b 1)\r\n")
+		}
+		b.WriteString(`if not exist "` + key + "\" goto run\r\n")
+		// Redirection keeps the key out of command lines and script text.
+		for _, name := range profile.secrets {
+			b.WriteString(`set /p "` + name + `="<"` + key + "\" || exit /b 1\r\n")
+		}
+		if legacy && gateway != "" {
+			b.WriteString("set \"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1\"\r\n")
+		}
 	}
 	b.WriteString(":run\r\n")
 	for i, p := range append([]string{c.path}, c.args...) {

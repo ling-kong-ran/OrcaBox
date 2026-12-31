@@ -91,12 +91,15 @@ func readState(root, dir string) (*schema.State, error) {
 	if err = readJSON(name, &s); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	if err != nil || s.InstallDir != dir || s.InstalledAt.IsZero() || !validGateway(s.Gateway) {
+	s.CatalogReady = s.CatalogReady || len(s.Models) != 0
+	if err != nil || s.InstallDir != dir || s.InstalledAt.IsZero() || !validGateway(s.Gateway) ||
+		ValidateServiceModels(s.Model, s.Models, s.CatalogReady, "") != nil || s.CatalogReady && s.Gateway == "" {
 		return nil, errors.New("安装记录无效，已停止操作以保护现有文件")
 	}
 	if err := validateManifest(&s.Manifest, true, s.ReusedOrcaVersion != ""); err != nil {
 		return nil, err
 	}
+	restoreServiceScope(&s)
 	s.HasAPIKey, s.HasLauncher, s.OrcaRunning = false, false, false
 	return &s, nil
 }
@@ -177,10 +180,11 @@ type snapshot struct {
 
 type transaction struct {
 	snapshot
-	Stage    string   `json:"stage"`
-	Backup   string   `json:"backup,omitempty"`
-	Rollback bool     `json:"rollback,omitempty"`
-	Refresh  []change `json:"refresh,omitempty"` // regenerated launchers for a component rollback
+	Stage    string          `json:"stage"`
+	Backup   string          `json:"backup,omitempty"`
+	Rollback bool            `json:"rollback,omitempty"`
+	Refresh  []change        `json:"refresh,omitempty"` // regenerated launchers for a component rollback
+	Restage  map[string]bool `json:"restage,omitempty"` // individual snapshot files restored with current settings
 }
 
 func isStage(name string) bool {
@@ -199,10 +203,12 @@ func managed(name string) bool {
 		return len(p) == 2 && (p[1] == LauncherName() || validID(strings.TrimSuffix(p[1], ".cmd")))
 	case "agents", "runtimes":
 		return len(p) == 2 && validID(p[1])
-	case "skills", "mcps":
+	default:
+		if !schema.ExtensionDirectory(p[0]) {
+			return false
+		}
 		return len(p) == 3 && (p[1] == "builtin" || p[1] == "user") && validID(p[2])
 	}
-	return false
 }
 
 func (t transaction) validate() error {
@@ -229,6 +235,22 @@ func (t transaction) validate() error {
 	}
 	if !seen[stateName] {
 		return invalid
+	}
+	if len(t.Restage) > 0 {
+		if !t.Rollback || len(t.Refresh) > 0 || seen["bin"] || !t.Restage[stateName] {
+			return invalid
+		}
+		// A regenerated file can replace only a matching pre-update file
+		// that this transaction would otherwise restore from the snapshot.
+		matched := 0
+		for _, c := range t.Changes {
+			if t.Restage[c.Path] && c.Had && (c.Path == stateName || strings.HasPrefix(c.Path, "bin/")) {
+				matched++
+			}
+		}
+		if matched != len(t.Restage) {
+			return invalid
+		}
 	}
 	if len(t.Refresh) > 0 {
 		if !t.Rollback || !slices.Contains(t.Changes, change{"bin", true, true}) {
@@ -266,8 +288,8 @@ func (t transaction) moves() []move {
 		if t.Rollback {
 			result = append(result, move{c.Path, stage})
 			if c.Had {
-				if len(t.Refresh) > 0 && c.Path == stateName {
-					backup = t.Stage + "/service/" + stateName
+				if t.Restage[c.Path] || len(t.Refresh) > 0 && c.Path == stateName {
+					backup = t.Stage + "/service/" + c.Path
 				}
 				result = append(result, move{backup, c.Path})
 			}
@@ -353,10 +375,10 @@ func recoverTransaction(dir string) error {
 }
 
 func (t transaction) apply(dir string, s *schema.State) error {
-	return t.commit(dir, s, nil)
+	return t.commit(dir, s, nil, nil)
 }
 
-func (t transaction) commit(dir string, s *schema.State, upgrade func() error) error {
+func (t transaction) commit(dir string, s *schema.State, upgrade func() error, progress schema.Progress) error {
 	if err := t.validate(); err != nil {
 		return err
 	}
@@ -383,7 +405,7 @@ func (t transaction) commit(dir string, s *schema.State, upgrade func() error) e
 	if err == nil && !s.Isolated {
 		for _, c := range t.Changes {
 			if c.Path == "orca" {
-				err = activatePlatform(s)
+				err = activatePlatform(s, progress)
 				break
 			}
 		}
@@ -403,7 +425,7 @@ func (t transaction) commit(dir string, s *schema.State, upgrade func() error) e
 	return fmt.Errorf("切换组件失败，已恢复原有文件。请关闭正在使用的助手后重试：%w", err)
 }
 
-func (d *deployment) publish() error {
+func (d *deployment) publish(progress schema.Progress) error {
 	dir := d.state.InstallDir
 	if err := localfs.AtomicJSON(filepath.Join(d.stage, stateName), &d.state); err != nil {
 		return err
@@ -444,7 +466,7 @@ func (d *deployment) publish() error {
 			return err
 		}
 	}
-	return t.commit(dir, &d.state, d.upgrade)
+	return t.commit(dir, &d.state, d.upgrade, progress)
 }
 
 func findSnapshot(dir string, s *schema.State) (string, snapshot, error) {

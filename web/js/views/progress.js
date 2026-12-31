@@ -3,13 +3,13 @@ import {app, online, publish, refresh} from '../store.js'
 import {$, html, icon} from '../ui/html.js'
 import {busy, openFolder, report} from '../ui/controls.js'
 import {show} from '../ui/modal.js'
-import {gatewayNotice, launch, offerRestart, restartHint} from '../ui/orca.js'
+import {desktopActions, gatewayNotice, launchLabel, restartHint} from '../ui/orca.js'
 import {packRequest, pendingInfo, pendingPack, resumeLabel} from '../ui/pending.js'
 
 const running = {pack: '正在生成离线包', install: '正在部署 AI 助手', rollback: '正在回滚'}
 const done = {pack: '离线包已生成', install: '安装完成', rollback: '已回滚到上一版本', distribute: '分发版应用已生成'}
 const tips = {
-  pack: '将此文件带入内网，用 OrcaBox 内网安装端打开。',
+  pack: '将 ZIP 和配套的新版安装器一起带入内网，在安装器中选择 ZIP，无需手动解压。',
   install: restartHint,
   distribute: '将生成的应用发给使用者，当前方案会随应用一起分发。',
   archive: '请分发整个 ZIP。完整解压至独立目录，保持文件名不变。程序与 builtin.orcabox 必须放在同一目录。仅使用可信来源提供的自定义内容。'
@@ -34,9 +34,13 @@ function progressPanel() {
       <pre tabindex="0"></pre>
     </details>
     <div class="result-actions stack">
+      <p class="committing muted" role="status" hidden>正在写入，请勿关闭安装器</p>
       <p id="wait-note" class="muted" hidden></p>
-      <button type="button" class="primary large retry-install" aria-describedby="wait-note" hidden disabled>已退出，继续安装</button>
-      <button type="button" class="link cancel-task" disabled>取消任务</button>
+      <div class="stop-actions" hidden></div>
+      <div class="task-choices">
+        <button type="button" class="primary large retry-install" aria-describedby="wait-note" hidden disabled>已退出，继续安装</button>
+        <button type="button" class="link cancel-task" disabled>取消任务</button>
+      </div>
       ${online() ? html`<p class="muted">取消后会保留已下载的内容，可稍后继续。</p>` : ''}
     </div>
   </div>`, true)
@@ -62,9 +66,11 @@ function finish(root, {kind, status, message, outputPath}, warning = '', saved) 
   $('.transfer', root).hidden = true
   $('.message', root).innerHTML = html`
     <p>${(ok && (hint || tips[kind])) || message}</p>
+    ${ok && openApp ? html`<div class="desktop-config"></div>` : ''}
     ${saved ? pendingInfo(saved) : ''}
     ${ok && outputPath ? html`<p class="output">${kind === 'install' && desktop?.reusedOrcaVersion
-      ? '本机 Orca ' + desktop.reusedOrcaVersion + ' · 已配置 ' + (desktop.agents?.length || 0) + ' 个助手'
+      ? '本机 Orca ' + desktop.reusedOrcaVersion + (desktop.packType === 'update-ext' ? ' · 已更新扩展'
+        : ' · 本次已安装 ' + (desktop.serviceAgentIds?.length ?? desktop.agents?.length ?? 0) + ' 个助手')
       : outputPath}</p>` : ''}`
   // Dialog contents are replaced on reuse. A late launcher error belongs
   // to this result, never to the next form shown in the same dialog.
@@ -74,7 +80,7 @@ function finish(root, {kind, status, message, outputPath}, warning = '', saved) 
   const actions = $('.result-actions', root)
   const canOpen = ok && path
   actions.innerHTML = html`
-    ${canOpen ? html`<button class="primary large">${openApp ? '打开 Orca 工作台' : '打开输出目录'}</button>` : ''}
+    ${canOpen ? html`<button class="primary large">${openApp ? launchLabel(desktop?.gatewaySync) : '打开输出目录'}</button>` : ''}
     ${saved ? html`<button class="primary large resume">${icon('download', 16)}${resumeLabel(saved)}</button>` : ''}
     <button data-close class="${canOpen || saved ? 'link' : 'primary large'}">${ok ? '关闭' : saved ? '稍后继续' : '返回'}</button>`
   if (saved) {
@@ -82,13 +88,11 @@ function finish(root, {kind, status, message, outputPath}, warning = '', saved) 
   }
   if (canOpen) {
     const btn = $('.primary', actions)
-    if (desktop?.orcaRunning) {
-      offerRestart(path, {result: root})
+    if (openApp) {
+      desktopActions(root, path, {restart: !!desktop?.orcaRunning})
       return
     }
-    btn.onclick = () => busy(btn, () => openApp
-      ? launch(path, () => root.open && btn.isConnected, root)
-      : openFolder(path), showError)
+    btn.onclick = () => busy(btn, () => openFolder(path), showError)
   }
   const close = $('[data-close]', actions)
   close.onclick = () => root.close()
@@ -119,54 +123,82 @@ export function follow(taskId, root = progressPanel(), submittedPack) {
   const logs = $('details', root)
   logs.addEventListener('toggle', () => { log.scrollTop = log.scrollHeight })
   const cancel = $('.cancel-task', root)
+  const writing = $('.committing', root)
   const retry = $('.retry-install', root)
+  const stopActions = $('.stop-actions', root)
   const note = $('#wait-note', root)
   const emblem = $('.emblem', root)
   const error = $('.error', root)
-  let ended = false, cancelling = false, reconnecting = false
+  let ended = false, cancelling = '', reconnecting = false, committing = false
   let waiting, issue = '', lastSeq = 0
 
   function controls() {
-    cancel.disabled = ended || cancelling
-    cancel.textContent = cancelling ? '正在取消…' : '取消任务'
+    writing.hidden = !committing || ended
+    cancel.hidden = committing || ended
+    cancel.disabled = ended || committing || !!cancelling
+    cancel.textContent = cancelling || '取消任务'
+    const canStop = !!waiting?.stopButton && !waiting.expired && !ended
+    stopActions.hidden = !canStop
     retry.hidden = !waiting
     note.hidden = !waiting || waiting.expired
-    retry.disabled = ended || cancelling || reconnecting || !waiting?.id || waiting.sent || waiting.expired
-    retry.textContent = waiting?.expired ? '等待已结束' : waiting?.sent ? '正在继续…' : '已退出，继续安装'
+    retry.disabled = ended || cancelling || reconnecting || !waiting?.id || !!waiting.action || waiting.expired
+    retry.className = canStop ? 'retry-install small' : 'retry-install primary large'
+    retry.textContent = waiting?.expired ? '等待已结束' : waiting?.action === 'check' ? '正在继续…'
+      : canStop ? '仅重新检查' : '已退出，继续安装'
+    if (canStop) {
+      waiting.stopButton.disabled = retry.disabled || stream.readyState !== EventSource.OPEN
+      waiting.stopButton.textContent = waiting.action === 'stop' ? '正在处理…' : '结束 Orca 后台并继续安装'
+    }
     report(error, reconnecting ? '连接暂时中断，正在重新连接…' : issue)
+  }
+
+  function setStopAction(attempt, allowed) {
+    stopActions.replaceChildren()
+    if (!attempt?.id || allowed !== true) return
+    stopActions.innerHTML = html`<p id="stop-risk" class="stop-warning">仅结束本次更新涉及的 Orca 后台进程。<strong>未保存的工作可能丢失。</strong></p>
+      <button type="button" class="primary large stop-orca" aria-describedby="stop-risk wait-note" disabled></button>`
+    // Bind consent to this specific wait, even if another prompt replaces it
+    // before a queued click or the HTTP response arrives.
+    attempt.stopButton = $('.stop-orca', stopActions)
+    attempt.stopButton.addEventListener('click', () => resume(attempt, true))
   }
 
   // The server owns both the staged files and the one-use continuation.
   // Never retain or resubmit installation options when resuming a task.
-  retry.addEventListener('click', async () => {
-    if (retry.disabled || !waiting) return
-    const attempt = waiting
-    attempt.sent = true
+  async function resume(attempt, stop) {
+    if (retry.disabled || !attempt || attempt !== waiting || !root.open || !retry.isConnected) return
+    const request = {retryId: attempt.id}
+    if (stop) {
+      if (!attempt.stopButton?.isConnected || attempt.stopButton.disabled || stream.readyState !== EventSource.OPEN) return
+      request.stopOrcaBackground = true
+    }
+    attempt.action = stop ? 'stop' : 'check'
     issue = ''
     controls()
     try {
-      await api(route + '/retry', {retryId: attempt.id})
+      await api(route + '/retry', request)
       // The original event stream reports the next task state.
     } catch (e) {
       if (ended || waiting !== attempt) return
-      attempt.sent = false
+      attempt.action = ''
       attempt.expired = e.status === 409
       issue = attempt.expired ? '此次等待已结束，请刷新查看最新进度。' : '未能确认继续安装，请重试或刷新查看进度。'
       controls()
     }
-  })
+  }
 
   controls()
+  retry.addEventListener('click', () => resume(waiting, false))
   cancel.addEventListener('click', async () => {
     if (cancel.disabled || ended) return
-    cancelling = true
+    cancelling = '正在取消…'
     controls()
     try {
       await api(route + '/cancel', {})
-    } catch {
-      if (ended) return
-      cancelling = false
-      issue = '未能确认取消，请重试或刷新查看进度。'
+    } catch (error) {
+      if (ended || committing) return
+      cancelling = error.status === 409 ? '无法取消，正在等待进度更新…' : ''
+      issue = cancelling ? '' : '未能确认取消，请重试或刷新查看进度。'
       controls()
     }
   })
@@ -196,10 +228,28 @@ export function follow(taskId, root = progressPanel(), submittedPack) {
     if (seq > 0) lastSeq = seq
     const data = JSON.parse(event.data)
     const percent = Math.min(100, Math.max(0, Math.round(data.percent || 0)))
+    // Only the server knows when the write is irreversible. A cancel request
+    // can race this event, and its response must not re-enable the button.
+    if (data.committing === true && data.status === 'running' && !committing) {
+      committing = true
+      cancelling = ''
+      issue = ''
+      controls()
+    }
+    if (committing && data.status === 'waiting') return
     const paused = data.status === 'waiting' && data.kind === 'install'
     if (paused || waiting) {
-      if (paused && waiting && waiting.id === data.retryId) return
-      waiting = paused ? {id: typeof data.retryId === 'string' ? data.retryId : '', sent: false, expired: false} : null
+      if (paused && waiting && waiting.id === data.retryId) {
+        if (waiting.stopButton && data.canStopOrca !== true) {
+          stopActions.replaceChildren()
+          waiting.stopButton = null
+          controls()
+        }
+        return
+      }
+      const id = typeof data.retryId === 'string' && data.retryId.trim() ? data.retryId : ''
+      waiting = paused ? {id, action: '', expired: false} : null
+      setStopAction(waiting, data.canStopOrca)
       issue = paused && !waiting.id ? '暂时无法继续，请刷新查看最新进度。' : ''
       if (paused) {
         emblem.removeAttribute('aria-busy')
@@ -253,8 +303,8 @@ export function follow(taskId, root = progressPanel(), submittedPack) {
       warning = error.message
       // The previous sync result cannot describe a new deployment.
       const previous = app.detectedState
-      if (data.status === 'done' && data.kind !== 'pack' && previous?.gatewaySync && previous.installDir === data.outputPath) {
-        publish({...app, detectedState: {...previous, gatewaySync: undefined}})
+      if (data.status === 'done' && data.kind !== 'pack' && previous && (!data.outputPath || previous.installDir === data.outputPath)) {
+        publish({...app, detectedState: {...previous, gatewaySync: undefined, nativeConfig: undefined}})
       }
     }
     finish(root, data, warning, saved)

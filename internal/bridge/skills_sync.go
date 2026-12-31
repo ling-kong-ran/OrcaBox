@@ -4,38 +4,58 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
+	"orcabox/internal/localfs"
 	"orcabox/internal/schema"
 )
 
-func skillLinks(home string, s *schema.State) map[string]string {
-	links := map[string]string{}
-	if s == nil {
-		return links
-	}
-	roots := []string{filepath.Join(home, ".agents", "skills")}
-	agents := map[string]string{"claude-code": ".claude", "codex": ".codex", "pi": ".pi/agent", "opencode": ".config/opencode"}
-	enabled := map[string]bool{}
-	for _, a := range s.Agents {
-		enabled[a.ID] = true
-	}
-	for id, sub := range agents {
-		parent := filepath.Join(home, filepath.FromSlash(sub))
-		if info, err := os.Stat(parent); enabled[id] || err == nil && info.IsDir() {
-			roots = append(roots, filepath.Join(parent, "skills"))
+// Orca describes both shared and private roots. Never infer support from
+// an installed binary or a pre-existing folder. Old roots are used only
+// to retire exact OrcaBox-managed links from previous installations.
+func skillRoots(agents []catalogAgent, includeRetired bool) []string {
+	roots := map[string]bool{}
+	for _, a := range agents {
+		if a.Skills != "" {
+			roots[a.Skills] = true
 		}
+		if includeRetired {
+			for _, root := range a.RetiredSkills {
+				roots[root] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(roots))
+}
+
+func skillLinks(home string, s *schema.State, previous bool) (map[string]string, error) {
+	links := map[string]string{}
+	if s == nil || len(s.Skills) == 0 || s.Isolated {
+		return links, nil
+	}
+	roots := skillRoots(workbenchAgents(), previous)
+	if len(roots) == 0 || !filepath.IsAbs(home) || filepath.Clean(home) != home || filepath.Dir(home) == home ||
+		!filepath.IsAbs(s.InstallDir) || filepath.Clean(s.InstallDir) != s.InstallDir {
+		return nil, errNativeConfig
 	}
 	for _, x := range s.Skills {
+		if !localfs.SafePath(x.ID) || strings.Contains(x.ID, "/") || !localfs.SafePath(x.Target) || !strings.HasPrefix(x.Target, "skills/") {
+			return nil, errNativeConfig
+		}
 		target := filepath.Join(s.InstallDir, filepath.FromSlash(x.Target))
 		for _, root := range roots {
-			links[filepath.Join(root, x.ID)] = target
+			if !localfs.SafePath(root) {
+				return nil, errNativeConfig
+			}
+			links[filepath.Join(home, filepath.FromSlash(root), x.ID)] = target
 		}
 	}
-	return links
+	return links, nil
 }
 
 func sameLink(link, target string) bool {
@@ -52,19 +72,40 @@ func sameLink(link, target string) bool {
 	return filepath.Clean(v) == filepath.Clean(target)
 }
 
-// SyncSkills never overwrites a locally edited directory or an unrelated
-// symlink. Rollback removes only links with the exact previous managed target.
-func SyncSkills(home string, s, previous *schema.State) []string {
-	old, now := skillLinks(home, previous), skillLinks(home, s)
+// SyncTeamFiles reconciles both kinds of skill entries in order. Release
+// previously managed links first, then update documents (including generated
+// skill fallbacks), and finally install the new links. A real directory or
+// unrelated symlink is never replaced by a link.
+func SyncTeamFiles(home string, s, previous *schema.State, rollback bool) []string {
+	if s == nil || s.Isolated {
+		return nil
+	}
+	old, oldErr := skillLinks(home, previous, true)
+	now, err := skillLinks(home, s, false)
+	if oldErr != nil || err != nil {
+		return []string{"无法核对技能目录，已保留本机技能"}
+	}
 	var warnings []string
-	for link, target := range old {
-		if now[link] != target && sameLink(link, target) {
+	for _, link := range slices.Sorted(maps.Keys(old)) {
+		target := old[link]
+		if replacement := now[link]; replacement != "" && (replacement == target || chatFolder(replacement, false) != nil) {
+			continue
+		}
+		if chatFolder(filepath.Dir(link), false) == nil && sameLink(link, target) {
 			if err := os.Remove(link); err != nil {
 				warnings = append(warnings, "请手动检查技能链接 "+link)
 			}
 		}
 	}
-	for link, target := range now {
+	if len(s.Extensions) > 0 || previous != nil && len(previous.Extensions) > 0 {
+		warnings = append(warnings, syncDocuments(home, s, previous, rollback)...)
+	}
+	for _, link := range slices.Sorted(maps.Keys(now)) {
+		target := now[link]
+		if chatFolder(target, false) != nil || chatFolder(filepath.Dir(link), true) != nil {
+			warnings = append(warnings, "无法安全使用技能目录 "+link)
+			continue
+		}
 		if sameLink(link, target) {
 			continue
 		}
@@ -73,10 +114,6 @@ func SyncSkills(home string, s, previous *schema.State) []string {
 			continue
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			warnings = append(warnings, "无法检查技能目录 "+link)
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
-			warnings = append(warnings, "无法创建技能目录 "+filepath.Dir(link))
 			continue
 		}
 		if err := linkDir(target, link); err != nil {

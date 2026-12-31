@@ -108,6 +108,8 @@ func TestSecretIsolationAndEnvironment(t *testing.T) {
 func TestSkillLinksRespectManualDirectoriesAndRollback(t *testing.T) {
 	home := tempProfile(t)
 	s := sample(t)
+	s.Agents = nil
+	s.InstallDir = filepath.Join(home, "OrcaBox")
 	target := filepath.Join(s.InstallDir, s.Skills[0].Target)
 	must(t, os.MkdirAll(target, 0700))
 	must(t, os.WriteFile(filepath.Join(target, "SKILL.md"), []byte("new"), 0600))
@@ -115,11 +117,11 @@ func TestSkillLinksRespectManualDirectoriesAndRollback(t *testing.T) {
 	must(t, os.MkdirAll(manual, 0700))
 	must(t, os.WriteFile(filepath.Join(manual, "SKILL.md"), []byte("old"), 0600))
 	for i := 0; i < 2; i++ {
-		if warnings := SyncSkills(home, s, nil); len(warnings) != 1 || !strings.Contains(warnings[0], manual) {
+		if warnings := SyncTeamFiles(home, s, nil, false); len(warnings) != 1 || !strings.Contains(warnings[0], manual) {
 			t.Fatalf("unexpected skill warnings %v", warnings)
 		}
 	}
-	for _, folder := range []string{".codex", ".agents"} {
+	for _, folder := range []string{".cursor", ".agents", ".kiro", ".hermes"} {
 		link := filepath.Join(home, folder, "skills", "writing")
 		if !sameLink(link, target) {
 			t.Fatalf("missing skill link %s", link)
@@ -132,10 +134,10 @@ func TestSkillLinksRespectManualDirectoriesAndRollback(t *testing.T) {
 	}
 	next := *s
 	next.Skills = nil
-	if warnings := SyncSkills(home, &next, s); len(warnings) > 0 {
+	if warnings := SyncTeamFiles(home, &next, s, false); len(warnings) > 0 {
 		t.Fatal(warnings)
 	}
-	for _, folder := range []string{".codex", ".agents"} {
+	for _, folder := range []string{".cursor", ".agents", ".kiro", ".hermes"} {
 		if _, err := os.Lstat(filepath.Join(home, folder, "skills", "writing")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("rollback left an obsolete link")
 		}

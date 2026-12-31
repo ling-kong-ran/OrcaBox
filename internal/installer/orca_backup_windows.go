@@ -19,6 +19,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"orcabox/internal/localfs"
 	"orcabox/internal/schema"
 )
 
@@ -510,8 +511,21 @@ func backupOrcaDataAt(ctx context.Context, version string, dirs orcaUserDirs, pr
 	}
 	from, _ := windows.UTF16PtrFromString("\\\\?\\" + stage)
 	to, _ := windows.UTF16PtrFromString("\\\\?\\" + final)
-	if err = windows.MoveFileEx(from, to, windows.MOVEFILE_WRITE_THROUGH); err != nil {
-		return "", err
+	// Never repeat the copy or replace an existing backup on a transient
+	// sharing conflict. The private directory must still be the same one.
+	err = localfs.RetryRename(ctx, func() error {
+		return windows.MoveFileEx(from, to, windows.MOVEFILE_WRITE_THROUGH)
+	}, func() error {
+		if e := checkOrcaFolder(stage); e != nil {
+			return e
+		}
+		if now, e := os.Lstat(stage); e != nil || !os.SameFile(created, now) {
+			return errOrcaDataChanged
+		}
+		return verifyOrcaPrivate(stage, sid)
+	})
+	if err != nil {
+		return "", fmt.Errorf("备份已校验，无法完成备份目录重命名：%w", err)
 	}
 	published = true
 	progress(66, "用户数据备份已完成", "已校验用户数据备份 · "+backupSize(uint64(idx.size)))

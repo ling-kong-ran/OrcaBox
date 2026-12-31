@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"orcabox/internal/extensions"
 	"orcabox/internal/localfs"
 	"orcabox/internal/schema"
 )
@@ -21,11 +22,22 @@ import (
 // A pending service belongs only to this local installer profile. Its key
 // stays in the per-user credential store, outside presets and distributions.
 type PendingService struct {
-	Gateway      string `json:"gateway"`
-	CredentialID string `json:"credentialId"`
+	ModelAPIs    schema.ModelAPIs `json:"modelAPIs,omitempty"`
+	Gateway      string           `json:"gateway"`
+	Model        string           `json:"model,omitempty"`
+	Models       []string         `json:"models,omitempty"`
+	CatalogReady bool             `json:"catalogReady,omitempty"`
+	CredentialID string           `json:"credentialId"`
+}
+
+func (s *PendingService) Equal(other *PendingService) bool {
+	return s == other || s != nil && other != nil && s.Gateway == other.Gateway &&
+		s.CredentialID == other.CredentialID && s.Model == other.Model &&
+		s.CatalogReady == other.CatalogReady && slices.Equal(s.Models, other.Models) && s.ModelAPIs.Equal(other.ModelAPIs)
 }
 
 type Settings struct {
+	GuideDismissed bool              `json:"guideDismissed,omitempty"`
 	PendingService *PendingService   `json:"pendingService,omitempty"`
 	Admin          schema.Admin      `json:"admin"`
 	Extras         []schema.Extra    `json:"extras"`
@@ -68,6 +80,9 @@ func (s *Store) read() (Settings, error) {
 	}
 	if err = json.Unmarshal(b, &a); err != nil {
 		return a, fmt.Errorf("无法读取本地配置，请检查 %s：%w", s.dir, err)
+	}
+	if saved := a.PendingService; saved != nil && len(saved.Models) != 0 {
+		saved.CatalogReady = true
 	}
 	if err = validatePresets(a.Admin); err != nil {
 		return a, err
@@ -114,6 +129,8 @@ func (s *Store) Selected(a Settings, kind string) schema.Builtin {
 		}
 		if kind == schema.Offline {
 			b.Gateway = p.Gateway
+		} else if kind == schema.Online && s.online {
+			b.DefaultAgentIDs = slices.Clone(p.DefaultAgentIDs)
 		}
 		for _, x := range a.Admin.Builtins {
 			if slices.Contains(p.ExtraIDs, x.ID) {
@@ -126,19 +143,86 @@ func (s *Store) Selected(a Settings, kind string) schema.Builtin {
 }
 
 func (s *Store) Add(x schema.Extra, builtin bool) error {
+	return s.SaveExtra(x, builtin, "", false)
+}
+
+// SaveExtra stages a new immutable copy. Updating the same ID preserves
+// every preset reference and never modifies the original import path.
+func (s *Store) SaveExtra(x schema.Extra, builtin bool, content string, edit bool) error {
+	requested := x.ID
 	x.User = false
-	x.ID = strings.TrimSpace(x.Name)
-	if x.Kind == "skill" {
-		x.ID = filepath.Base(strings.TrimSpace(x.Target))
+	x.Name = strings.TrimSpace(x.Name)
+	x.ID = x.Name
+	var dst, oldAsset string
+	if schema.DocumentKind(x.Kind) {
+		if x.Target != "" || x.Source != "local" {
+			return errors.New("请直接填写扩展正文")
+		}
+		content = strings.TrimPrefix(content, "\ufeff")
+		if err := extensions.ValidateText(content); err != nil {
+			return err
+		}
+		hash := extensions.Digest([]byte(x.Name))[:12]
+		if x.Kind == "rule" {
+			x.ID = "rule-" + hash
+			if edit {
+				x.ID = requested
+			}
+		} else {
+			x.Alias = strings.TrimSpace(x.Alias)
+			if x.Alias == "" {
+				x.Alias = strings.ToLower(x.Name)
+				if !extensions.ValidAlias(x.Alias) {
+					x.Alias = x.Kind + "-" + hash[:8]
+				}
+			}
+			x.ID = x.Kind + "-" + x.Alias
+		}
+		if err := extensions.CheckExtra(x); err != nil {
+			return err
+		}
+		dst = filepath.Join(s.dir, "assets", localfs.ID())
+		if err := localfs.NewFile(filepath.Join(dst, schema.ExtensionEntry(x.Kind)), strings.NewReader(content), 0600, extensions.MaxDocument); err != nil {
+			os.RemoveAll(dst)
+			return err
+		}
+		x.Target = dst
+	} else {
+		if content != "" {
+			return errors.New("该扩展类型不支持文本正文")
+		}
+		if x.Kind == "skill" {
+			x.ID = filepath.Base(strings.TrimSpace(x.Target))
+		}
+		if x.Kind == "plugin" {
+			p, err := extensions.ReadPlugin(strings.TrimSpace(x.Target))
+			if err != nil {
+				return err
+			}
+			x.ID = "plugin-" + p.ID
+			if x.Name == "" {
+				x.Name = p.Name
+			}
+		}
+		if !ValidID(x.ID) {
+			x.ID = x.Kind + "-" + localfs.ID()[:12]
+		}
 	}
-	if !ValidID(x.ID) {
-		x.ID = x.Kind + "-" + localfs.ID()[:12]
+	committed := false
+	defer func() {
+		if dst != "" && !committed {
+			_ = os.RemoveAll(dst)
+		}
+	}()
+	if edit && (requested != x.ID || schema.ExtensionEntry(x.Kind) == "") {
+		return errors.New("更新时请保留原调用名或插件标识")
 	}
 	if err := ValidateExtra(&x, s.online); err != nil {
 		return err
 	}
-	var dst string
-	if x.Source == "local" {
+	if schema.DocumentKind(x.Kind) {
+		x.Target = "assets/" + filepath.Base(dst)
+	} else if x.Source == "local" {
 		// A fresh directory per import prevents deleting another item's data.
 		rel := "assets/" + localfs.ID()
 		dst = filepath.Join(s.dir, filepath.FromSlash(rel))
@@ -162,12 +246,30 @@ func (s *Store) Add(x schema.Extra, builtin bool) error {
 			return localfs.NewFile(filepath.Join(dst, filepath.FromSlash(name)), f, info.Mode(), info.Size())
 		})
 		if err != nil {
-			os.RemoveAll(dst)
 			return err
+		}
+		if x.Kind == "plugin" {
+			if err := extensions.ValidateLocal(x, dst); err != nil {
+				return err
+			}
 		}
 		x.Target = rel
 	}
 	err := s.Update(func(a *Settings) error {
+		if edit {
+			list := a.Extras
+			if builtin {
+				list = a.Admin.Builtins
+			}
+			for i, old := range list {
+				if old.ID == x.ID && old.Kind == x.Kind && old.Source == "local" {
+					oldAsset = old.Target
+					list[i] = x
+					return nil
+				}
+			}
+			return errors.New("待更新的扩展已不存在")
+		}
 		for _, v := range slices.Concat(a.Admin.Builtins, a.Extras) {
 			if strings.EqualFold(x.ID, v.ID) {
 				return fmt.Errorf("已存在同名扩展 %s，请先删除旧项或更换名称", v.Name)
@@ -185,10 +287,32 @@ func (s *Store) Add(x schema.Extra, builtin bool) error {
 		}
 		return nil
 	})
-	if err != nil && dst != "" {
-		os.RemoveAll(dst)
+	if err != nil {
+		return err
 	}
-	return err
+	committed = true
+	if oldAsset != "" {
+		_ = os.RemoveAll(filepath.Join(s.dir, filepath.FromSlash(oldAsset)))
+	}
+	return nil
+}
+
+func (s *Store) Document(id string, builtin bool) (string, error) {
+	cfg, err := s.Read()
+	if err != nil {
+		return "", err
+	}
+	list := cfg.Extras
+	if builtin {
+		list = cfg.Admin.Builtins
+	}
+	for _, item := range list {
+		if item.ID == id && schema.DocumentKind(item.Kind) && item.Source == "local" {
+			data, err := extensions.ReadFile(filepath.Join(s.dir, filepath.FromSlash(item.Target)), schema.ExtensionEntry(item.Kind), extensions.MaxDocument)
+			return string(data), err
+		}
+	}
+	return "", errors.New("找不到可编辑的扩展")
 }
 
 func (s *Store) Delete(id string, builtin bool) error {

@@ -2,7 +2,6 @@ package packer
 
 import (
 	"archive/zip"
-	"compress/flate"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -17,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"orcabox/internal/bundlezip"
 	"orcabox/internal/localfs"
 )
 
@@ -181,6 +181,7 @@ func (b *builder) openBundleZIP(bundle *npmBundle) (*os.File, *zip.Reader, error
 		f.Close()
 		return nil, nil, errors.New("依赖缓存清单不完整")
 	}
+	bundlezip.ConfigureReader(z)
 	return f, z, nil
 }
 
@@ -232,7 +233,7 @@ func (b *builder) verifyNPM(z *zip.Reader, bundle *npmBundle, pkg npmPackage) er
 
 func validNPMHeader(entry *zip.File) bool {
 	return npmCacheFile(entry.Name) && entry.Mode().IsRegular() && entry.Flags&1 == 0 &&
-		(entry.Method == zip.Store || entry.Method == zip.Deflate) && entry.UncompressedSize64 <= 16<<30
+		bundlezip.Supported(entry.Method) && entry.UncompressedSize64 <= 16<<30
 }
 
 func sameNPMPackage(data []byte, pkg npmPackage) bool {
@@ -318,21 +319,6 @@ func (b *builder) buildNPMBundle(dir, base string, pkg npmPackage) (*npmBundle, 
 	})
 }
 
-func registerFastDeflate(z *zip.Writer) {
-	// One reusable compressor for the entire tree. Raw final assembly
-	// is deliberately separate, with no second compression pass.
-	var compressor *flate.Writer
-	z.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) {
-		if compressor == nil {
-			var e error
-			compressor, e = flate.NewWriter(w, flate.BestSpeed)
-			return compressor, e
-		}
-		compressor.Reset(w)
-		return compressor, nil
-	})
-}
-
 func (bundle *npmBundle) hasNPMEntry(pkg npmPackage) bool {
 	root := path.Join("node_modules", pkg.Name)
 	if bundle.Files["package.json"] == "" || bundle.Files[root+"/package.json"] == "" {
@@ -376,7 +362,7 @@ func (b *builder) packNPMBundle(base string, pkg npmPackage, write func(*zip.Wri
 	sum := sha256.New()
 	z := zip.NewWriter(io.MultiWriter(tmp, sum))
 
-	registerFastDeflate(z)
+	bundlezip.ConfigureWriter(z)
 	bundle := &npmBundle{Key: filepath.Base(base), Files: map[string]string{}, archive: base + ".zip"}
 
 	if err = write(z, bundle); err != nil {

@@ -149,7 +149,7 @@ func TestReleaseArchivePlatforms(t *testing.T) {
 	f.asset("aaif-goose/goose", "v2.5.3", "goose-x86_64-pc-windows-msvc.zip", zipped(t, map[string]string{
 		"goose-package/goose.exe": "native", "goose-package/helper.dll": "helper",
 	}))
-	x, err := b.goose(t.TempDir())
+	x, err := b.capture(t.TempDir(), "goose")
 	if err != nil || x.version != "2.5.3" || x.entry != "goose-package/goose.exe" {
 		t.Fatalf("goose entry: %+v %v", x, err)
 	}
@@ -225,6 +225,45 @@ func TestUnpackRejectsEscape(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(dir, "escape")); !os.IsNotExist(err) {
 			t.Errorf("wrote outside staging area: %v", err)
+		}
+	}
+}
+
+func TestTrustedBinarySourcesAndPlatforms(t *testing.T) {
+	if len(artifacts()) < 5 {
+		t.Fatal("incomplete catalog")
+	}
+	for id, r := range artifacts() {
+		if !Supported(r.Recipe) {
+			t.Fatal("missing source", id)
+		}
+		for _, field := range []string{"command", "id", "url", "package"} {
+			changed := r.Recipe
+			switch field {
+			case "command":
+				changed.Command = "different"
+			case "id":
+				changed.ID = "custom"
+			case "url":
+				changed.URL = "https://example.invalid/install"
+			case "package":
+				changed.Package = "different/repo"
+			}
+			if Supported(changed) {
+				t.Fatal("accepted untrusted metadata", id, field)
+			}
+		}
+		if len(r.Platforms) > 0 {
+			recipe := r.Recipe
+			recipe.Platforms = nil
+			req := schema.PackRequest{TargetOS: "windows", TargetArch: "amd64", PackType: "full", OutputDir: t.TempDir(), CacheDir: t.TempDir(), Recipes: []schema.Recipe{recipe}}
+			if validate(req) == nil {
+				t.Fatal("bypassed trusted platform limits", id)
+			}
+			req.TargetOS = r.Platforms[0]
+			if err := validate(req); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }

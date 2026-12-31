@@ -49,6 +49,7 @@ func syncAgentSettings(parent context.Context, s *schema.State, exe string, star
 	}
 	if err = bridge.SyncOrcaGateway(ctx, s, key, exe, dialOrcaPeer, starting); err == nil {
 		s.GatewaySync = gatewaySynced
+		s.OrcaModel = s.Model
 	}
 }
 

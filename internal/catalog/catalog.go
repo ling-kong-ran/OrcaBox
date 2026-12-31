@@ -135,16 +135,37 @@ var (
 	slug    = regexp.MustCompile("[^a-z0-9]+")
 	npm     = regexp.MustCompile("(?i)\\bnpm\\s+(?:install|i)\\s+(?:-g|--global)\\s+((?:@[a-z0-9._-]+/)?[a-z0-9._-]+)")
 	bold    = regexp.MustCompile("\\*\\*([^*]+)\\*\\*")
-	aliases = map[string]string{
-		"kimi-code": "kimi", "kimi-code-cli": "kimi", "claude": "claude-code", "github-copilot": "copilot", "github-copilot-cli": "copilot",
-		"factory-droid": "droid", "droid-factory": "droid", "kilo-code": "kilocode", "kilo-code-cli": "kilocode",
-		"cursor": "cursor-cli", "qoder-cli": "qoder", "cline-cli": "cline", "omp-oh-my-pi": "omp",
-	}
+	retired = regexp.MustCompile(`(?i)\b(deprecated|discontinued|end[- ]of[- ]life|no longer (maintained|supported))\b`)
 )
 
+func slugID(name string) string {
+	return strings.Trim(slug.ReplaceAllString(strings.ToLower(name), "-"), "-")
+}
+
+// Resolve both the display names and launch identifiers from the embedded
+// catalog. A remote table cannot change which built-in recipe is selected.
+var aliases = sync.OnceValue(func() map[string]string {
+	var entries []struct {
+		ID, Name, OrcaID string
+		Aliases          []string
+	}
+	if json.Unmarshal(recipes.Agents, &entries) != nil {
+		return nil
+	}
+	names := map[string]string{}
+	for _, e := range entries {
+		for _, name := range append([]string{e.ID, e.Name, e.OrcaID}, e.Aliases...) {
+			if id := slugID(name); id != "" {
+				names[id] = e.ID
+			}
+		}
+	}
+	return names
+})
+
 func normalize(name string) string {
-	id := strings.Trim(slug.ReplaceAllString(strings.ToLower(name), "-"), "-")
-	if a, ok := aliases[id]; ok {
+	id := slugID(name)
+	if a, ok := aliases()[id]; ok {
 		return a
 	}
 	return id
@@ -161,7 +182,7 @@ func parse(md, native string) []item {
 		}
 	}
 	var out []item
-	seen := map[string]bool{"gemini": true, "gemini-cli": true}
+	seen := map[string]bool{}
 	inTable := false
 	for _, line := range strings.Split(md, "\n") {
 		line = strings.TrimSpace(line)
@@ -187,7 +208,7 @@ func parse(md, native string) []item {
 			}
 		}
 		id := normalize(name)
-		if seen[id] || !store.ValidID(id) || len(name) > 128 {
+		if seen[id] || !store.ValidID(id) || len(name) > 128 || retired.MatchString(cols[1]) {
 			continue
 		}
 		seen[id] = true

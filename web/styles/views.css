@@ -128,6 +128,17 @@ header {
 .builtin p { margin-top: 2px }
 .admin .error { margin-top: 10px }
 .admin > .notice { margin-top: 12px; color: var(--muted); text-align: center }
+.preset-agents { margin: 6px 0 3px; color: var(--accent); font-weight: 550; overflow-wrap: anywhere }
+.agent-picker { gap: 9px; min-width: 0 }
+.agent-picker .search { flex: none; min-width: 0 }
+.agent-options { max-height: min(32vh, 280px); overflow-y: auto; overscroll-behavior: contain }
+.agent-options .check { padding: 8px 6px; gap: 10px; overflow-wrap: anywhere }
+.agent-options .check:hover { background: var(--tint) }
+.agent-options .check:has(input:checked) { background: var(--violet); color: var(--accent); font-weight: 550 }
+.agent-options .check + .check { border-top: 1px solid var(--line) }
+.agent-options .check > span:first-of-type { flex: 1; min-width: 0 }
+.agent-options .tag { flex: none }
+.agent-count { font-size: 12.5px; font-variant-numeric: tabular-nums }
 .reset { color: var(--red) }
 input[role=switch] {
   appearance: none; width: 38px; height: 22px; border-radius: 18px; cursor: pointer;
@@ -158,19 +169,46 @@ input[role=switch]:checked::before { transform: translateX(16px) }
 .components summary { font-weight: 550; color: var(--ink) }
 .components .line, .components p { padding: 4px 0 }
 .components code { font: 12px var(--mono); color: var(--accent) }
+.desktop-issue { background: #fff7e7; color: #854d0e }
+.recheck-desktop { margin-top: 8px }
 .credentials summary, .location summary { color: var(--sub); font-weight: 550 }
 .credentials summary .muted { margin-left: 5px; font-size: 12px }
 #gatewayScope { margin-bottom: 8px; font-size: 12px; color: var(--sub) }
 .credentials .stack { gap: 11px }
-.gateway-actions { margin-top: 8px; color: var(--muted); font-size: 12px }
-.gateway-actions .small { padding: 4px 10px }
+.gateway-actions { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; gap: 9px; align-items: center }
+.model-field { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 9px }
+.model-field select { text-overflow: ellipsis }
+.model-search { display: flex; grid-column: 1 / -1; align-items: center; gap: 10px; min-width: 0 }
+.model-search input { min-width: 0; flex: 1; padding-block: 8px }
+.model-search span { color: var(--muted); font-size: 12px; white-space: nowrap }
+.dialog-model .model-search { margin-bottom: 8px }
+.gateway-actions .small { padding: 8px 10px }
+#testHint { margin-top: 5px; color: var(--muted); font-size: 12px }
 .gateway-feedback {
   margin-top: 7px; padding: 8px 10px; color: var(--green); background: #ecfdf5;
   border-radius: 9px; overflow-wrap: anywhere;
 }
 .gateway-feedback.failed { color: var(--red); background: #fef2f2 }
 .gateway-feedback.waiting { color: var(--sub); background: var(--tint) }
-.launcher .failed { color: var(--red) }
+.gateway-feedback.unavailable { color: #80400a; background: #fff7e8 }
+.launcher .failed, .credentials summary .failed, .native-summary .failed { color: var(--red) }
+.native-summary {
+  margin-top: 8px; padding: 8px 10px; border-radius: 9px; color: var(--sub);
+  display: flex; flex-wrap: wrap; column-gap: 14px;
+  background: var(--tint); text-align: left; font-size: 12.5px; overflow-wrap: anywhere
+}
+.native-list { width: 100% }
+.native-list > summary { cursor: pointer; color: var(--ink); font-size: inherit }
+.native-summary span:first-child { width: 100%; color: var(--ink); font-weight: 550 }
+.native-alert, .native-summary .needs-model { color: #80400a; font-size: 12px }
+.desktop-config:empty { display: none }
+.dialog-model { margin-top: 10px; text-align: left }
+.dialog-model select { white-space: pre }
+#model-note { margin-top: 4px; font-size: 12px; color: var(--sub); overflow-wrap: anywhere; white-space: pre-wrap }
+#model-note.failed { color: var(--red) }
+#model-note.unavailable { color: #80400a }
+.desktop-config .stop-warning { margin-top: 10px }
+.dialog-body .desktop-config > :first-child .native-summary { margin-top: 0 }
 .location summary { max-width: 100%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
 .location span { margin-left: 6px; color: var(--muted); font-weight: 400 }
 .location p { margin-top: 6px }
@@ -182,11 +220,33 @@ input[role=switch]:checked::before { transform: translateX(16px) }
 .emblem.paused { background: #fff3db; color: #9a540b; box-shadow: none }
 .emblem.paused ~ .message { text-wrap: balance }
 #wait-note { margin-bottom: 5px; text-wrap: balance }
+.stop-warning {
+  color: #80400a; background: #fff7e8; border-radius: 10px; padding: 9px 12px;
+  font-size: 13px; text-align: left; line-height: 1.6
+}
+.stop-actions .stop-warning { margin-bottom: 10px }
+.task-choices { display: flex; flex-direction: column; gap: 6px }
+.stop-actions:not([hidden]) + .task-choices { flex-direction: row; justify-content: center; gap: 16px }
 .success { background: var(--green) }
 .stopped { background: var(--sub) }
 .result .message { margin-top: -7px }
 .output { background: var(--tint); border-radius: 10px; margin-top: 12px; padding: 10px; user-select: all }
 .result-actions { gap: 6px }
+@media (max-height: 760px) {
+  .result:has(.desktop-config) { padding: 18px 20px; gap: 11px }
+  .result:has(.desktop-config) .emblem { width: 44px; height: 44px; border-radius: 14px }
+  .result:has(.desktop-config) .message { margin-top: -3px }
+}
+@media (max-width: 400px) {
+  .result:has(.desktop-config) { padding: 16px 14px; gap: 8px }
+  .result:has(.desktop-config) .emblem { display: none }
+  .result:has(.desktop-config) .result-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center }
+  .result .desktop-config { line-height: 1.4 }
+  .result .desktop-config .stop-warning { margin-top: 6px; padding: 7px; font-size: 12px; line-height: 1.5 }
+  .desktop-config ~ .output { margin-top: 7px; padding: 7px }
+  .gateway-actions, .gateway-actions .model-field { gap: 5px }
+  .gateway-actions select, .gateway-actions .small { padding-inline: 6px }
+}
 .meter { gap: 12px; color: var(--sub); font-size: 12.5px; font-variant-numeric: tabular-nums }
 .meter span { flex: none }
 .transfer { background: var(--tint); color: var(--sub); padding: 10px 12px; border-radius: 12px; font-size: 12px; font-variant-numeric: tabular-nums }
@@ -242,6 +302,13 @@ dialog h2 { overflow-wrap: anywhere }
   .dock { bottom: 12px; padding-block: 10px }
   .intro img { width: 46px; height: 46px; margin-bottom: 9px }
 }
+@media (min-width: 536px) and (max-height: 800px) {
+  .stage:has(.components) { padding-block: 12px }
+  .window:has(.components) { gap: 8px; padding-block: 16px }
+  .window:has(.components) > .primary { padding-block: 9px }
+  .window:has(.components) .credentials .stack { gap: 8px }
+  .inspection:has(.components) .components { padding-block: 7px }
+}
 @media (min-width: 671px) and (max-height: 760px) {
   #home.canvas { padding-top: 12px }
   #home.canvas .hero {
@@ -290,3 +357,43 @@ dialog h2 { overflow-wrap: anywhere }
   .dialog-body .seg button { padding-inline: 8px }
   .agent { gap: 8px }
 }
+
+.extension-types {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+  padding: 4px; background: #0f172a0a; border-radius: 12px;
+}
+.extension-types button {
+  padding: 8px 3px; color: var(--sub); background: transparent;
+  border: 0; font-size: 12.5px; white-space: nowrap; gap: 5px;
+}
+.extension-types button:hover { color: var(--ink); background: #ffffff85 }
+.extension-types button[aria-pressed=true] { color: var(--ink); background: #fff; box-shadow: 0 1px 4px #0f172a18 }
+dialog .extension-types button[aria-pressed=true] { color: white; background: var(--ink) }
+.extension-types button span { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums }
+.extension-types button[aria-pressed=true] span { color: var(--accent) }
+.admin .extension-types { grid-template-columns: repeat(6, minmax(0,1fr)); margin-bottom: 16px }
+.document-field textarea { font-size: 13px; line-height: 1.65; resize: vertical; min-height: 100px }
+.document-field small { line-height: 1.5 }
+.doc-file-help { color: var(--sub) }
+.chip .edit-extra { padding: 1px 2px; font-size: 12px; border-radius: 4px; flex: none }
+.builtin .edit-extra { padding: 4px; font-size: 12px }
+@media(max-width: 860px) { .admin .extension-types { grid-template-columns: repeat(3,minmax(0,1fr)) } }
+@media(max-width: 460px) {
+  .builtin { flex-wrap: wrap; gap: 6px }
+  .builtin .actions { margin-left: auto }
+  .admin .extension-types { grid-template-columns: repeat(2, minmax(0,1fr)) }
+  .extension-types button { font-size: 12px; padding-inline: 1px }
+}
+
+.extension-status {
+  display: grid; gap: 9px; margin-top: 12px; padding: 12px 14px;
+  text-align: left; font-size: 12.5px; color: var(--sub); line-height: 1.55;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--paper);
+  overflow-wrap: anywhere;
+}
+.extension-status summary { font-weight: 600; color: var(--ink) }
+.extension-status p, .extension-status details[open] .line { margin-top: 5px }
+.extension-status .plugin-item + .plugin-item { padding-top: 10px; border-top: 1px solid var(--line) }
+.extension-status .plugin-item details, .extension-status .review-plugin { margin-top: 6px }
+.extension-status .plugin-item ul { padding-left: 20px; margin: 4px 0 }
+.extension-status .plugin-error { color: var(--red) }

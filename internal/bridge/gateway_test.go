@@ -39,7 +39,11 @@ func TestUnifiedGatewayRouting(t *testing.T) {
 	}
 	state.ChatDefaultConfigured = false
 	state.Gateway = ""
+	parent = append(parent, "Electron_Run_As_Node=1")
 	untouched := launchEnv(state, "", parent, "old")
+	if slices.Contains(untouched, "Electron_Run_As_Node=1") {
+		t.Fatal("GUI launch inherited Node mode")
+	}
 	if !slices.Contains(untouched, "ANTHROPIC_API_KEY=stale") || !slices.Contains(untouched, "ORCA_SETTINGS_FILE=stale") {
 		t.Fatal("unconfigured launch changed user settings")
 	}

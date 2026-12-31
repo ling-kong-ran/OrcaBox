@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"orcabox/internal/bridge"
 	"orcabox/internal/overlay"
@@ -66,6 +67,15 @@ type registeredDesktop struct {
 
 var errOrcaRunning = errors.New("请先保存工作并完全退出 Orca，再升级本机工作台")
 
+// Only a verified, windowless desktop in the current login may offer to
+// stop its background processes. Other occupancy reasons remain read-only.
+type orcaBusyReason string
+
+func (r orcaBusyReason) Error() string { return string(r) }
+func (orcaBusyReason) Unwrap() error   { return errOrcaRunning }
+
+const errOrcaBackground = orcaBusyReason("Orca 窗口已关闭，后台进程仍在占用更新文件。")
+
 func selectDesktop(s *schema.State, rel string) (string, error) {
 	if s.ReusedOrcaVersion == "" {
 		return desktopExecutable(s.InstallDir, rel)
@@ -101,43 +111,90 @@ func refreshDesktop(s *schema.State, withInstaller bool) error {
 // Launch starts only the verified registered or managed desktop executable.
 // No browser-supplied executable name, shell fragment or task argument is used.
 func Launch(dir string) error {
-	return LaunchDesktop(context.Background(), dir, false)
+	return LaunchDesktop(context.Background(), dir, LaunchOptions{})
 }
 
-func LaunchDesktop(ctx context.Context, dir string, confirmed bool) error {
+// Neither flag is stored in an installation or inherited by a later launch.
+// Older clients which requested only a restart get a graceful close only.
+type LaunchOptions struct {
+	Restart            bool     `json:"restart"`
+	StopOrcaBackground bool     `json:"stopOrcaBackground"`
+	OnlyAgentIDs       []string `json:"onlyAgentIds,omitempty"`
+}
+
+func LaunchDesktop(ctx context.Context, dir string, options LaunchOptions) error {
+	_, err := LaunchDesktopWithStatus(ctx, dir, options)
+	return err
+}
+
+// A launch from the ZIP preview can target fewer agents than the last saved
+// profile. Return that launch's own status without changing the saved scope.
+func LaunchDesktopWithStatus(ctx context.Context, dir string, options LaunchOptions) (string, error) {
+	requestedAt := time.Now()
+	if options.StopOrcaBackground && (!options.Restart || runtime.GOOS != "windows") {
+		return "", errors.New("仅在 Windows 确认重启 Orca 时才能结束残留的后台进程")
+	}
 	s, err := Detect(dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if s == nil || s.Isolated {
-		return errors.New("该目录没有可启动的 Orca 工作台")
+		return "", errors.New("该目录没有可启动的 Orca 工作台")
 	}
 	lock, err := acquire(s.InstallDir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer lock.Close()
 	s, err = readState(s.InstallDir, s.InstallDir)
 	if err != nil || s == nil || s.Isolated {
-		return errors.New("无法确认当前安装，请重新检查后再试")
+		return "", errors.New("无法确认当前安装，请重新检查后再试")
 	}
+	preview := limitServiceAgents(s, options.OnlyAgentIDs)
 	cmd, err := desktopCommand(s)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return openDesktop(ctx, cmd.Path, confirmed, desktopStatus, func() error {
+	start := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := cmd.Start(); err != nil {
 			return err
 		}
 		if err := cmd.Process.Release(); err != nil {
 			return err
 		}
-		if s.GatewaySync == gatewayPending || s.GatewaySync == gatewayFailed {
+		// A previous success belongs to the profile that was active at the
+		// time. A launch can select a different profile. Older records also
+		// have no gatewaySync. Read it back and only mutate changed fields.
+		if shouldSyncLaunch(s) {
 			syncAgentSettings(ctx, s, cmd.Path, true)
-			return saveSyncState(s)
+			if !preview {
+				return saveSyncState(s)
+			}
 		}
 		return nil
-	})
+	}
+	if options.StopOrcaBackground {
+		err = restartWithBackgroundStop(ctx, cmd.Path, requestedAt, start)
+	} else {
+		err = openDesktop(ctx, cmd.Path, options.Restart, desktopStatus, start)
+	}
+	return s.GatewaySync, err
+}
+
+func shouldSyncLaunch(s *schema.State) bool {
+	if s.Isolated || !s.HasServiceTargets() {
+		return false
+	}
+	if s.Gateway != "" || s.GatewaySync != "" {
+		return true
+	}
+	// A legacy key-only record can have no gateway or credential ID. Never
+	// copy an unrelated inherited key from the parent environment.
+	key, err := bridge.ReadServiceKey(s)
+	return err == nil && key != ""
 }
 
 func desktopCommand(s *schema.State) (*exec.Cmd, error) {

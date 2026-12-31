@@ -28,7 +28,7 @@ func open(path string) error {
 }
 
 func ConfirmRestart() bool {
-	const msg = "请先保存工作。确认后会请求 Orca 正常退出，再加载最新配置。\n\n若 Orca 提示保存或仍在系统托盘中，请处理提示或选择退出。"
+	const msg = "请先保存工作。确认后会请求 Orca 正常退出，再重新打开。\n\n如果窗口已关闭，但本次 Orca 的后台进程仍未退出，安装器会结束这些进程。未保存的工作可能丢失。"
 	answer, _ := windows.MessageBox(0, wide(msg), wide("确认重启 Orca？"), windows.MB_YESNO|windows.MB_ICONQUESTION|windows.MB_DEFBUTTON2|windows.MB_SETFOREGROUND|windows.MB_TOPMOST)
 	const idYes = 6
 	return answer == idYes

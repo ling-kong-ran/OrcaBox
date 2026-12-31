@@ -18,6 +18,7 @@ import (
 	"orcabox/internal/bridge"
 	"orcabox/internal/localfs"
 	"orcabox/internal/schema"
+	"orcabox/recipes"
 )
 
 // Normal fixtures use physical paths just like the OS user directories.
@@ -32,6 +33,23 @@ func physicalTempDir(t *testing.T) string {
 func isolatedServiceProfile(t *testing.T) string {
 	t.Helper()
 	profile := physicalTempDir(t)
+	// Native profiles now cover the full catalog, even on a single-agent
+	// install. Never inherit real configuration locations in these tests.
+	var rules map[string]struct {
+		RejectEnv []string
+		Files     []struct{ HomeEnv string }
+	}
+	must(t, json.Unmarshal(recipes.Gateways, &rules))
+	for _, r := range rules {
+		for _, v := range r.RejectEnv {
+			t.Setenv(v, "")
+		}
+		for _, f := range r.Files {
+			if f.HomeEnv != "" {
+				t.Setenv(f.HomeEnv, "")
+			}
+		}
+	}
 	for _, name := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(name, profile)
 	}
@@ -148,7 +166,7 @@ func TestComponentRollbackRetainsRotatedService(t *testing.T) {
 	d.changed = map[string]bool{"bin": true}
 	must(t, prepareService(&d.state, &prior, ""))
 	must(t, writeLaunchers(stage, &d.state))
-	must(t, d.publish())
+	must(t, d.publish(nil))
 	req.Gateway = "https://after.test/team/v1"
 	must(t, UpdateService(ServiceConfig{InstallDir: dir, Gateway: req.Gateway, APIKey: "after-secret"}))
 	current, err := Detect(dir)
@@ -192,6 +210,29 @@ func TestDiscardFailedCredentialRotation(t *testing.T) {
 	discardUnpublished(s, &old)
 	if k, err := bridge.ReadServiceKey(s); err != nil || k != "original" {
 		t.Fatal("failed operation removed a reused credential")
+	}
+}
+
+func TestGatewayModelIDsAreOpaque(t *testing.T) {
+	const key = "private-fake-credential"
+	want := []string{"9df782cf-01", "team-a/standard", "TEAM-A/standard", "区域/组/标准名:V1.2+3@A",
+		"Version [rev=02]", "route/deploy~test_04", "lab/e\u0301", "lab/é", strings.Repeat("𐐀", bridge.MaxModelUnits/2)}
+	blocked := []string{"", " ", "--flag", "line\nbreak", "hidden\u202econtrol", "<unsafe>", "last ", "x//a",
+		"\x00", strings.Repeat("𐐀", bridge.MaxModelUnits/2) + "A", key, "echo-" + key}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer "+key {
+			t.Error("wrong list request")
+		}
+		var entries []map[string]string
+		for _, id := range slices.Concat(want, blocked, want) {
+			entries = append(entries, map[string]string{"id": id, "name": "display", "owned_by": "other"})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": entries})
+	}))
+	defer server.Close()
+	got, err := CheckServiceModels(context.Background(), ServiceConfig{Gateway: server.URL, APIKey: key})
+	if err != nil || !slices.Equal(got.Models, want) {
+		t.Fatal("list must retain each complete ID once, in original order")
 	}
 }
 

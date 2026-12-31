@@ -192,7 +192,7 @@ func extract(z *zip.Reader, dir, kind string) (*schema.Builtin, error) {
 	if err = json.Unmarshal(data, &b); err != nil {
 		return nil, err
 	}
-	if b.AppKind != kind || b.Role != "user" || !store.ValidGateway(b.Gateway) {
+	if b.AppKind != kind || b.Role != "user" || !store.ValidGateway(b.Gateway) || !store.ValidAgentDefaults(b.DefaultAgentIDs) {
 		return nil, errors.New("内置方案与应用不匹配")
 	}
 	seen := map[string]bool{}
@@ -216,6 +216,9 @@ func extract(z *zip.Reader, dir, kind string) (*schema.Builtin, error) {
 }
 
 func writePack(w io.Writer, base int64, b schema.Builtin) error {
+	if !store.ValidAgentDefaults(b.DefaultAgentIDs) {
+		return errors.New("默认勾选的助手重复或无效，请重新选择")
+	}
 	z := zip.NewWriter(w)
 	if err := z.SetComment(marker + strconv.FormatInt(base, 10)); err != nil {
 		return err
@@ -224,6 +227,11 @@ func writePack(w io.Writer, base int64, b schema.Builtin) error {
 	var size int64
 	var count int
 	for i, x := range b.Extras {
+		if schema.ExtensionEntry(x.Kind) != "" {
+			if err := store.ValidateExtra(&x, b.AppKind == schema.Online); err != nil {
+				return err
+			}
+		}
 		if x.Source != "local" {
 			continue
 		}

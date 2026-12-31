@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"orcabox/internal/localfs"
@@ -25,8 +27,9 @@ func AddPath(dir string) error {
 	return addPathDir(filepath.Join(dir, "bin"))
 }
 
-// Secrets are scoped to one installation in the user's private config
-// directory. Neither backups nor a shared offline bundle contain the key.
+// Credential references are scoped to one installation. Component snapshots
+// keep the reference only. Native assistant files and their private backups
+// can contain keys and are never included in a distributed offline bundle.
 func keyFile(dir string) (string, error) {
 	return credentialPath(dir, "", "")
 }
@@ -84,6 +87,9 @@ func DiscardCredential(s *schema.State) {
 	}
 	if name, err := credentialPath(s.InstallDir, s.Gateway, s.CredentialID); err == nil {
 		_ = os.Remove(name)
+		for id := range nativeRules() {
+			_ = os.Remove(name + readinessSuffix(id))
+		}
 	}
 }
 
@@ -195,7 +201,81 @@ var providerOverrides = []string{
 	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS",
 	"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
 	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_AWS",
-	"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "OPENAI_API_KEY",
+	"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "OPENAI_API_KEY", "ORCABOX_API_KEY", "ORCABOX_GATEWAY_URL",
+}
+
+// Only when the service has supplied an actual catalog do we switch
+// from the original dual-protocol launch to per-assistant credentials.
+// Otherwise retain the existing URL-only, key-only and legacy workflows.
+func usingCatalog(s *schema.State) bool {
+	return s.Gateway != "" && !s.Isolated && (s.CatalogReady || len(s.Models) > 0)
+}
+
+var modelOverrides = []string{
+	"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+	"ANTHROPIC_DEFAULT_HAIKU_MODEL", "OPENAI_MODEL",
+}
+
+// A launcher can only contain public settings and the names of variables
+// to be read from the protected credential file at runtime. In particular
+// no gateway-supplied model ID is ever passed through a shell.
+type launchProfile struct {
+	settings, secrets []string
+	retire            map[string]string
+	readySuffix       string
+}
+
+// Don't let an old local provider resolve the new account's credential
+// when its URL could not be updated. The common URL marker also removes
+// stale broad-provider credentials in the same Orca settings transaction.
+func blockedNativeProfile(n *schema.NativeConfig, a catalogAgent) bool {
+	return n != nil && (slices.Contains(n.Failed, a.Name) || slices.Contains(n.Incompatible, a.Name) ||
+		slices.Contains(n.RequiresHTTPS, a.Name) || slices.Contains(n.ProtocolLimited, a.Name))
+}
+
+func catalogProfile(s *schema.State, a catalogAgent) *launchProfile {
+	r, ok := nativeRules()[a.ID]
+	if s.Isolated || s.Gateway == "" || !ok && !s.AllAgentSettings {
+		return nil
+	}
+	routes := GatewayURLs(s.Gateway)
+	p := &launchProfile{settings: []string{"ORCABOX_GATEWAY_URL=" + routes.OpenAI}}
+	service := serviceTokens(s, "")
+	scoped, available := r.forEndpoint(s, service)
+	if !ok || !available || r.API != nil && s.Model == "" || blockedNativeProfile(s.NativeConfig, a) || !r.compatible(scoped) || r.needsHTTPS(scoped) {
+		p.retire = r.Environment
+		return p
+	}
+	if !usingCatalog(s) {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Environment)) {
+		value := r.Environment[name]
+		switch value {
+		case "$key":
+			p.secrets = append(p.secrets, name)
+			continue
+		case "$anthropic":
+			value = routes.Anthropic
+		case "$openai":
+			value = routes.OpenAI
+		}
+		p.settings = append(p.settings, name+"="+value)
+	}
+	return p
+}
+
+func (p *launchProfile) entries(gateway, key string) []string {
+	if p == nil {
+		return serviceEnv(gateway, key)
+	}
+	out := slices.Clone(p.settings)
+	if key != "" {
+		for _, name := range p.secrets {
+			out = append(out, name+"="+key)
+		}
+	}
+	return out
 }
 
 // serviceEnv is shared by the desktop launch and Orca's per-agent settings.
@@ -223,7 +303,9 @@ func Env(s *schema.State, key string) []string {
 
 func launchEnv(s *schema.State, key string, parent []string, path string) []string {
 	env := make([]string, 0, len(parent)+7)
-	drop := map[string]bool{"ORCA_PAIRING_CODE": true, "ORCA_ENVIRONMENT": true, "PATH": true}
+	// Never let an inherited CLI or Electron child environment turn a GUI
+	// launch into a headless Node process.
+	drop := map[string]bool{"ELECTRON_RUN_AS_NODE": true, "ORCA_PAIRING_CODE": true, "ORCA_ENVIRONMENT": true, "PATH": true}
 	if s.ChatDefaultConfigured {
 		drop["ORCA_SETTINGS_FILE"] = true
 		env = append(env, "ORCA_SETTINGS_FILE=1")
@@ -234,6 +316,11 @@ func launchEnv(s *schema.State, key string, parent []string, path string) []stri
 		}
 		drop["OPENAI_BASE_URL"], drop["ANTHROPIC_BASE_URL"] = true, true
 	}
+	if usingCatalog(s) {
+		for _, name := range modelOverrides {
+			drop[name] = true
+		}
+	}
 	for _, v := range parent {
 		name, _, _ := strings.Cut(v, "=")
 		if drop[strings.ToUpper(name)] {
@@ -242,6 +329,14 @@ func launchEnv(s *schema.State, key string, parent []string, path string) []stri
 		env = append(env, v)
 	}
 	env = append(env, "PATH="+filepath.Join(s.InstallDir, "bin")+string(os.PathListSeparator)+path)
+	// Broad API variables make CLIs advertise every built-in provider
+	// authenticated by that variable. In catalog mode credentials belong
+	// only to the selected profile or its protected native configuration.
+	// A subset must never expose the new credential through the parent
+	// process to retained agents, even before a catalog has been fetched.
+	if usingCatalog(s) || s.ServiceAgentIDs != nil && (len(s.ServiceAgentIDs) == 0 || len(s.ServiceAgents()) < len(s.Agents)) {
+		return env
+	}
 	return append(env, serviceEnv(s.Gateway, key)...)
 }
 
@@ -268,9 +363,20 @@ func WriteLaunchers(stage string, s *schema.State) error {
 	if err != nil {
 		return err
 	}
-	for _, a := range s.Agents {
+	for _, a := range s.LauncherAgents() {
 		cmd := resolve(s, a.Path, a.Entry, a.Runtime, nil)
-		if err := writeLauncher(dir, s.InstallDir, a.Command, cmd, s.Gateway, key); err != nil {
+		var profile *launchProfile
+		if known, ok := knownAgent(a); ok {
+			// Staging happens before the native write. A previous failure
+			// cannot decide whether this new wrapper may read its key.
+			staging := *s
+			staging.NativeConfig = nil
+			profile = catalogProfile(&staging, known)
+			if profile != nil && len(profile.secrets) > 0 && needsReadiness(s, known.ID) {
+				profile.readySuffix = readinessSuffix(known.ID)
+			}
+		}
+		if err := writeLauncher(dir, s.InstallDir, a.Command, cmd, s.Gateway, key, profile); err != nil {
 			return err
 		}
 	}

@@ -45,6 +45,20 @@ func TestLoopback(t *testing.T) {
 	}
 	call("GET", "/api/bootstrap", "", "https://elsewhere.invalid", 403)
 	call("GET", "/api/bootstrap", "", "", 200)
+	call("POST", "/api/guide/dismiss", `{"apiKey":"unwanted"}`, "", 400)
+	call("POST", "/api/guide/dismiss", "{}", "https://elsewhere.invalid", 403)
+	if strings.Contains(call("GET", "/api/bootstrap", "", "", 200).Body.String(), "guideDismissed") {
+		t.Fatal("bad request changed guide preference")
+	}
+	call("POST", "/api/guide/dismiss", "{}", "", 200)
+	reopened, err := New(a.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := reopened.Store.Read()
+	if err != nil || !settings.GuideDismissed || !strings.Contains(call("GET", "/api/bootstrap", "", "", 200).Body.String(), `"guideDismissed":true`) {
+		t.Fatal("guide skip did not survive reopening the distributed installer")
+	}
 	call("POST", "/api/system/cancel-pick", "{}", "", 400)
 	const picker = `{"requestId":"00000000000000000000000000000001"}`
 	call("POST", "/api/system/cancel-pick", picker, "", 200)
@@ -53,6 +67,16 @@ func TestLoopback(t *testing.T) {
 	}
 	call("POST", "/api/distribute", "{}", "", 403)
 	call("GET", "/api/presets", "", "", 403)
+	for _, method := range []string{"GET", "POST", "PUT", "DELETE"} {
+		call(method, "/api/builtins?id=role-auditor", "{}", "", 403)
+	}
+	call("POST", "/api/extension-document", `{"kind":"rule","filename":"AGENTS.md","content":"policy"}`, "", 200)
+	call("POST", "/api/user-extras", `{"kind":"role","name":"复核","source":"local","alias":"auditor","content":"first"}`, "", 200)
+	call("PUT", "/api/user-extras", `{"id":"role-auditor","kind":"role","name":"审查","source":"local","alias":"auditor","content":"new instructions"}`, "", 200)
+	if got := call("GET", "/api/user-extras?id=role-auditor", "", "", 200); !strings.Contains(got.Body.String(), "new instructions") {
+		t.Fatal("editor cannot read own document")
+	}
+	call("DELETE", "/api/user-extras", `{"id":"role-auditor"}`, "", 200)
 	call("POST", "/api/user-extras", "{\"name\":\"wiki\",\"source\":\"http\",\"target\":\"https://example.org/mcp\",\"kind\":\"mcp\"}", "", 200)
 	call("POST", "/api/app/bye", "", "", 200)
 	req := httptest.NewRequest("GET", "http://rebound.test/api/bootstrap", nil)
@@ -118,5 +142,24 @@ func TestTaskExclusionCancelAndReplay(t *testing.T) {
 	}
 	if a.tasks.activeID() != "" {
 		t.Fatal("cancel did not free task slot")
+	}
+}
+
+func TestTeamDocumentNoticeForBuiltin(t *testing.T) {
+	for _, kind := range []string{"rule", "role", "command", "skill", "plugin", "mcp"} {
+		a, err := New(Config{Dir: t.TempDir(), Kind: schema.Offline, Builtin: &schema.Builtin{
+			Role: "user", Extras: []schema.Extra{{Kind: kind, Target: "private preset"}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, err := a.bootstrap(httptest.NewRequest("GET", "/", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := reply.(Bootstrap)
+		if b.HasTeamDocuments != schema.DocumentKind(kind) || len(b.RuleFileNames) < 5 || b.Admin != nil || len(b.Extras) != 0 {
+			t.Fatal("wrong disclosure for distributed preset", kind)
+		}
 	}
 }

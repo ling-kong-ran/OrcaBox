@@ -79,25 +79,41 @@ func WritePlugin(stage string, s *schema.State) error {
 	return os.WriteFile(filepath.Join(dir, pluginFile), data, 0600)
 }
 
+type pluginGrants struct {
+	Execution            string
+	ExecutionDescription string
+	Capabilities         []json.RawMessage
+	Contributions        []struct{ Kind, Name string }
+	Replacements         []struct{ Command, Action string }
+}
+
+type pluginRecord struct {
+	PluginKey, Version, Status string
+	IsDev, NeedsReconsent      bool
+	Source                     struct{ Kind, Reference, ContentHash string }
+}
+
 type reply struct {
 	OK     bool
 	Result struct {
-		Valid       bool
-		Plugin      struct{ PluginKey, Version string }
-		ContentHash string
-		FileCount   int
-		Servers     []struct{ Name, PluginKey string }
+		Valid  bool
+		Plugin struct {
+			PluginKey, Version, Name string
+			NeedsApproval            bool
+			Grants                   pluginGrants
+		}
+		PluginKey, Version string
+		Plugins            []pluginRecord
+		ContentHash        string
+		FileCount          int
+		Servers            []struct{ Name, PluginKey string }
 	}
 	Error struct {
 		Code string
 		Data struct {
 			PluginKey, Action, Version, ContentIdentity, ApprovalFingerprint string
 			IsDev                                                            bool
-			Grants                                                           struct {
-				Execution     string
-				Capabilities  []json.RawMessage
-				Contributions []struct{ Kind, Name string }
-			}
+			Grants                                                           pluginGrants
 		}
 	}
 }
@@ -107,7 +123,11 @@ type cli func(...string) (reply, error)
 // Register installs only the generated local declarative plugin. A grant is
 // accepted only for that exact inspected file and the requested MCP servers.
 func Register(ctx context.Context, exe string, s *schema.State, key string) error {
-	run := func(args ...string) (reply, error) {
+	return register(pluginCLI(ctx, exe, s, Env(s, key)), s)
+}
+
+func pluginCLI(ctx context.Context, exe string, s *schema.State, env []string) cli {
+	return func(args ...string) (reply, error) {
 		var res reply
 		timeout, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
@@ -116,7 +136,7 @@ func Register(ctx context.Context, exe string, s *schema.State, key string) erro
 		}
 		cmd := exec.CommandContext(timeout, exe, append(args, "--json")...)
 		cmd.WaitDelay = time.Second
-		cmd.Env = Env(s, key)
+		cmd.Env = env
 		cmd.Dir = s.InstallDir
 		HideWindow(cmd)
 		var out limitedOutput
@@ -127,7 +147,6 @@ func Register(ctx context.Context, exe string, s *schema.State, key string) erro
 		}
 		return res, err
 	}
-	return register(run, s)
 }
 
 func register(run cli, s *schema.State) error {

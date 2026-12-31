@@ -30,7 +30,7 @@
 
 **策略**：
 - 外网打包端按本地缓存 TTL（默认 **24 小时**）在启动时后台自动静默刷新，也支持手动点击「同步 Orca 官网」立即拉取；网络异常时无感回落本地缓存兜底；
-- 内置轻量过滤清单（自动隐藏已停止维护的项目，如 Gemini CLI）；
+- 按上游条目的停用标记过滤，别名、支持平台和推荐卡片由打包配方提供。
 - 首页默认仅精选展示 6 个支持图形对话的热门助手，点击「查看全部」可搜索筛选全部 Orca 支持列表；
 - 目录展示层与离线抓取配方层（`recipes/agents.json`）解耦，支持热更新与 npm 包名自动提取兜底。
 
@@ -41,8 +41,8 @@
 | 能力类型 | Orca 原生支持现状（已实测） | OrcaBox 落地策略 |
 | :--- | :--- | :--- |
 | **MCP 分发** | **已原生支持统一分发！** Orca `v1.4.276+` 支持声明式本地插件 `orca-plugin.json` 中的 `contributes.mcpServers`，安装后由 Orca 自动注入给其启动的所有 Agent（自动消化 Claude JSON / Codex TOML / OpenCode JSONC 等一切差异）。CLI 提供 `orca plugin install <目录> --approve` 与 `orca mcp list --json` | 内网安装器将所有内置 + 个人 MCP（离线物化后的本地绝对路径或内网 HTTP/SSE 地址）生成一份极简的声明式 **`orca-plugin.json`**，调用一次 `orca plugin install` 即可一键分发给全部 Agent，且天然支持更新与回滚 |
-| **Skills 分发** | `orca skills install` 目前仅限安装 Orca 官方内置技能，`orca-plugin.json` 中的 `contributes.skills` 目前处于 `Reserved` 规划态；但 Orca 自身采用共享标准目录 **`~/.agents/skills/<name>/SKILL.md`** 并链接至各已检测 Agent 目录 | 复用与 Orca 完全一致的策略：将所有内置 + 个人 Skills 统一落盘到共享目录 **`~/.agents/skills/`**，对使用独立路径的已装 Agent（如 `~/.claude/skills`、`~/.codex/skills`、`~/.pi/agent/skills`）创建目录 Junction/软链；待 Orca 正式开放 `contributes.skills` 后平滑切换 |
-| **模型网关与 API 密钥** | Orca 默认开启 `Use your shell environment`，启动各 Agent 时自动继承宿主环境变量 | 统一写入标准环境变量（如 `OPENAI_BASE_URL`/`OPENAI_API_KEY`、`ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`）并配合 `bin/` 启动器兜底，无需手写各 Agent 私有配置解析 |
+| **Skills 分发** | `orca skills install` 用于官方内置技能。团队技能复用 [Orca 的技能发现目录](https://github.com/stablyai/orca/blob/v1.4.327/src/shared/skills/installation/skill-install-providers.ts) | 按完整启动目录为共享和独立技能路径建链接，保留个人同名目录 |
+| **模型网关与 API 密钥** | Orca 通过本机设置接口管理各助手的启动环境和默认模型 | 共用服务地址与密钥，保留 `bin/` 启动器。按内置配置规则同步受支持助手的用户设置 |
 
 > **关键离线避坑**：社区 MCP 普遍采用 `npx -y ...` 或 `uvx ...`，在纯断网内网必然失败。外网打包引擎必须在打包阶段将其**物化（Materialize）**为完整离线目录（预装 `node_modules` 或离线 Python wheels），内网生成 `orca-plugin.json` 时将 `command`/`args` 自动指向本地便携运行时与物化入口绝对路径。
 
@@ -105,7 +105,7 @@
 | 应用产物 | 适用环境 | 核心职责 | 体积目标 |
 | :--- | :--- | :--- | :--- |
 | **`OrcaBox-Packer`**（`.exe` / macOS / Linux） | 仅外网 | 同步 Orca 目录 → 选择 AI 助手（+ 可选外网内置或个人扩展）→ 按目标 OS/Arch 离线物化并生成完整包或轻量更新包 `.zip` | ~7–9 MB |
-| **`OrcaBox-Installer`**（`.exe` / macOS / Linux） | 仅内网 | 管理员固化内网团队内置 Skill/MCP 与内网网关 → 使用者选择外网带入的 `.zip` 一键安装或增量更新，自动融合内网内置与个人扩展 | ~7–9 MB |
+| **`OrcaBox-Installer`**（`.exe` / macOS / Linux） | 仅内网 | 管理员固化内网团队扩展与内网网关 → 使用者选择外网带入的 `.zip` 一键安装或增量更新，自动融合内网内置与个人扩展 | ~7–9 MB |
 
 ### 3.2 跨网交付与独立升级流程
 
@@ -141,7 +141,7 @@ flowchart LR
 为了实现“管理员配好内置 Skill/MCP 后，一键生成单个可执行文件发给使用者”：
 - 采用 **Binary Tail ZIP Overlay** 机制（Go 标准库 `archive/zip` 支持从可执行文件尾部定位 EOCD 读取附带的 ZIP 数据）：
   1. 管理员点击 **「生成分发版应用」**；
-  2. 程序复制一份干净的自身二进制（剥离已有尾部 Overlay，防止重复叠加），将 `builtin.json`（含 `role: "user"` 锁定标记、内置 Skill 文件、内置 MCP 定义与默认网关）以标准 ZIP 格式无损追加到新二进制末尾（耗时 < 1 秒，**无需安装 Go 编译器**）；
+  2. 程序复制一份干净的自身二进制（剥离已有尾部 Overlay，防止重复叠加），将 `builtin.json`（含 `role: "user"` 锁定标记、团队扩展清单、本地文件与默认网关）以标准 ZIP 格式无损追加到新二进制末尾（耗时 < 1 秒，**无需安装 Go 编译器**）；
   3. **平台兼容细节**：
      - **Windows (PE `.exe`) & Linux (ELF)**：直接尾部追加即可执行，零额外步骤；
      - **macOS (Mach-O)**：尾部追加后会破坏原有签名，导出器自动保留可执行权限并在 macOS 宿主上执行 `codesign --force --sign -`（ad-hoc 重签）；若跨平台在 Windows/Linux 为 macOS 导出，则自动回落输出 `OrcaBox-Installer-macos.zip`（可执行文件 + 同级只读 `builtin.orcabox` 伴随文件），确保 macOS Gatekeeper 稳定运行。
@@ -157,7 +157,7 @@ flowchart LR
 
 | 层级 | 选型 | 说明 |
 | :--- | :--- | :--- |
-| **后端与核心引擎** | Go 1.23+ | 单文件交叉编译、`-ldflags="-s -w"` 压缩体积、原生 `archive/zip` / `net/http` / `embed` |
+| **后端与核心引擎** | Go 1.24+ | 单文件交叉编译、`-ldflags="-s -w"` 压缩体积、原生 `archive/zip` / `net/http` / `embed` |
 | **前端 UI** | 原生 ES Modules + CSS Design Tokens | 零框架、零 `node_modules` 膨胀，总计 < 45 KB，通过 `//go:embed` 直接打入单文件 |
 | **前后端通信** | REST API + SSE (`EventSource`) | 实时推送下载、物化、打包、安装与更新进度和日志 |
 | **桌面窗口形态** | Edge/Chrome `--app` 模式 + 窗口连接 | 无地址栏原生观感；无 Chromium 内核浏览器时自动降级系统默认浏览器 |
@@ -280,8 +280,18 @@ OrcaBox-win-x64-20261229.zip
 │   ├── pi/
 │   └── ...
 ├── skills/                      # [可选] 外网携带的 Skill 目录
-└── mcps/                        # [可选] 已完成离线物化的 MCP 目录
+├── mcps/                        # [可选] 已完成离线物化的 MCP 目录
+├── rules/<ID>/AGENTS.md         # [可选] 团队规则
+├── roles/<ID>/agent.md          # [可选] 自定义智能体职责
+├── commands/<ID>/command.md     # [可选] 快捷指令模板
+└── plugins/<ID>/                # [可选] orca-plugin.json 与插件资源
 ```
+
+清单仍用 Deflate。打包器和 npm 缓存按文件选择压缩方式，已压缩的资源和官方安装程序直接存储，大于等于 256 KiB 的其他文件采用 Zstandard（ZIP 方法 93），其余文件使用 Deflate 或直接存储。已存在的缓存保留原有编码，组装离线包时直接复制压缩数据。分发版应用的压缩格式保持不变。
+
+安装器先核对路径、文件类型、数量、大小上限和清单，再使用最多 8 个工作协程从同一个已打开的 ZIP 并行展开。每个协程单独持有缓冲区和哈希对象。相邻小文件成批处理，写盘同时验证 ZIP CRC 和清单中的 SHA-256。错误或取消时等待全部文件句柄关闭，成功后才进入发布流程。详见[编码策略](internal/bundlezip/codec.go)和[解压流程](internal/installer/extract.go)。
+
+`extensions` 保存规则、角色、快捷指令和插件的元数据。正文和插件目录参与逐文件校验。[启动目录](recipes/orca-agents.json)为每种能力声明目标文件、平台覆盖和技能目录。启动变体可复用配置。安装器按[文档格式](recipes/extensions.json)生成原生文件或技能，按路径去重，与 ZIP 中的程序无关。只有内置目录能指定写入位置。已有同名文档先备份再整份替换，回滚时核对文件和备份的摘要。详见[团队扩展](docs/team-extensions.md)。
 
 ### 6.2 `manifest.json` 契约示例
 
@@ -383,9 +393,9 @@ Orca 接管后，所有经由 Orca 启动的 Agent（无论底层是 JSON、TOML
 
 ### 7.2 Skills 统一分发（共享目录 + 目录链接）
 
-参照 Orca 官方 `orca skills install` 的同一套机制：
-- 所有内置 Skills 与用户个人 Skills 分别托管在 `<install_dir>\skills\builtin\` 与 `<install_dir>\skills\user\`；
-- 安装器将其统一同步至标准共享目录 `~/.agents/skills/<skill-id>/`，并为检测到的已装 Agent 目录（如 `~/.claude/skills`、`~/.codex/skills`、`~/.pi/agent/skills`）创建轻量目录 Junction（免管理员权限），不覆写用户手动维护的同名本地技能。
+- 内置技能与个人技能分别托管在 `<install_dir>/skills/builtin/` 和 `<install_dir>/skills/user/`。
+- 安装器先移除指向上一版托管目录的过期链接，再处理用户级文档，最后为本次技能建立 Windows 目录联接或 Unix 符号链接。目录依据助手能力选择，共享目录只处理一次。个人目录和其他来源的链接保留。
+- 规则、角色和快捷指令的更新均要记录原件。无改动时继承原记录。回滚时仅恢复仍与部署摘要一致的文件。通过技能提供的角色和指令与正式技能重名时，优先正式技能。
 
 ### 7.3 增量更新与安全保护规则
 1. **自动识别更新**：内网安装端启动时读取已存在的 `.orcabox-state.json`，自动切入「更新模式」并对比新旧版本。
@@ -397,13 +407,19 @@ Orca 接管后，所有经由 Orca 启动的 Agent（无论底层是 JSON、TOML
 
 ---
 
-### 7.4 同步本机 Orca 智能体的启动环境
+### 7.4 同步本机 Orca 与助手的模型服务
 
-安装页对服务地址和密钥的连续输入合并保存。首次安装前，密钥保存在当前用户的凭据目录，安装器只记录地址和凭据引用。匹配服务地址的首次安装成功后，移除临时引用和临时密钥。
+安装页对服务地址和密钥的连续输入合并保存。首次安装前，密钥保存在当前用户的凭据目录，安装器记录地址、模型和凭据引用。匹配服务地址的首次安装成功后，移除临时引用和临时密钥。
 
-安装或保存服务后，按内置目录将已安装的助手对应到 Orca 的智能体 ID。仅连接当前用户所用工作台的本机管道或 Unix 套接字，核对进程身份与可执行文件后才发送请求。工作台离线时记录待同步，下次经 OrcaBox 打开时重试。
+服务地址和密钥保存后，或用户点击「获取模型」时，服务端从指定网关读取完整的 `data[].id`，按原值去重，保留大小写、路径和版本后缀。只依据显式能力元数据排除非对话模型。用 `catalogReady` 区分未查询、成功取得空目录和刷新失败，已确认目录与默认项分开保存。列表只剩一个选项且此前没有默认项时可自动选中。地址或密钥更换时清除旧目录和默认项。切换模型无需联网。
 
-通过 [Orca 本机设置接口](https://github.com/stablyai/orca/blob/v1.4.326/src/main/runtime/rpc/methods/client-state/client-ui.ts)读取启动环境，只解析智能体的环境变量。保留其他变量，提交前复核原值。用 `settings.update` 一并更新地址和密钥，再用 [Orca 的持久化写入方法](https://github.com/stablyai/orca/blob/v1.4.326/src/main/runtime/client/settings/runtime-client-settings.ts#L181-L218)确认提交并读回核对。整个过程不直接编辑 Orca 数据库、旧版 JSON 或个人 CLI 配置。涉及凭据的响应不传到日志或安装页面。
+安装或保存服务后，地址和密钥齐全时按[工作台目录](recipes/orca-agents.json)同步全部 Orca 启动项，实际程序安装范围由 ZIP 单独决定。仅连接当前用户所用工作台的本机管道或 Unix 套接字，核对进程身份与可执行文件后才发送请求。工作台离线时记录待同步，下次经 OrcaBox 打开时重试。启动过程中只对第一次读取设置的临时错误重试，每次重新读取本机连接信息。已运行时最多等 2 秒，新启动时最多等 20 秒。写入请求不自动重放。
+
+Windows 重启和升级分别判断进程占用。重启只等待工作台主进程，排除[以同一程序运行的 CLI 脚本](https://github.com/stablyai/orca/blob/v1.4.327/native/windows-cli-launcher/src/main.rs#L55-L127)、内部服务和 Electron 子进程。用户确认后先正常关闭窗口，区分[隐藏到托盘](https://github.com/stablyai/orca/blob/v1.4.327/src/main/window/main-window/main-window-close-lifecycle.ts#L100-L162)与销毁窗口后仍在保存的情况。仅对确认前启动、身份明确且没有窗口或保存提示的残留工作台执行后台停止。若新实例已出现则保留它。原位升级依然检查整个安装目录的进程占用。
+
+通过 [Orca 本机设置接口](https://github.com/stablyai/orca/blob/v1.4.326/src/main/runtime/rpc/methods/client-state/client-ui.ts)读取启动环境，保留其他变量，提交前复核原值。用 `settings.update` 一并更新地址和密钥，再用 [Orca 的持久化写入方法](https://github.com/stablyai/orca/blob/v1.4.326/src/main/runtime/client/settings/runtime-client-settings.ts#L181-L218)确认提交并读回核对。使用 [Orca 的启动选项](https://github.com/stablyai/orca/blob/v1.4.327/src/shared/agent-launch/choices/agent-launch-settings.ts)单独更新默认模型并核对结果，保留其他启动参数。需要提供方前缀或本地别名的助手，按声明式规则生成选择值，传给网关的模型 ID 保留原样。
+
+安装器只采用[随程序编译的规则](recipes/gateways.json)确定助手个人配置的位置和要更新的字段。启动目录声明共享配置和不支持的原因，按原生配置去重。只按目录中的显式能力声明匹配额外协议。保存自定义服务或安装助手时，先检查每个助手的配置，再备份要修改的已有文件，逐项写入并核对结果。对每个受管理的目录字段记录内容摘要，后续整项替换，避免残留已下架的 ID。支持 JSON、JSONC、JSON5、TOML、YAML 和 `.env`。同时保存个人条目的列表按声明字段合并。只通过启动环境传入密钥且从本机文件读取地址的启动器会检查对应凭据的写入标记。取得非空目录后，安装或主动刷新可在备份后替换冲突的网关配置，无法合并时仅重建允许恢复的文件。仅切换模型时保留冲突项。独立账号需要会话目录时，使用不含密钥的模型文件并保留用户自定义参数。单个助手失败不阻止其余助手。[网关模型管理](docs/model-catalog.md)列出同步方式和限制。助手文件的写入结果与 Orca 启动设置的同步状态分别展示。凭据和配置文件内容不会返回页面或写入技术日志。
 
 ---
 

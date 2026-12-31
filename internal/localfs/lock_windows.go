@@ -1,6 +1,7 @@
 package localfs
 
 import (
+	"context"
 	"errors"
 	"os"
 	"time"
@@ -21,10 +22,31 @@ func SingleLink(f *os.File) bool {
 // Antivirus software and concurrent readers can transiently block a
 // replacement, even when they opened the old file with FILE_SHARE_DELETE.
 func ReplaceFile(source, target string) error {
-	err := os.Rename(source, target)
-	for wait := time.Millisecond; wait <= 64*time.Millisecond && (errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)); wait *= 2 {
-		time.Sleep(wait)
-		err = os.Rename(source, target)
+	return RetryRename(context.Background(), func() error { return os.Rename(source, target) }, nil)
+}
+
+// RetryRename handles brief Windows sharing conflicts on a completed file
+// or staged directory. Callers with stronger identity or permission checks
+// must pass those checks so they run again before each retry.
+func RetryRename(ctx context.Context, rename, recheck func() error) error {
+	for delay := time.Millisecond; ; delay *= 2 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := rename()
+		if err == nil || delay > 128*time.Millisecond ||
+			(!errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) && !errors.Is(err, windows.ERROR_LOCK_VIOLATION)) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+		if recheck != nil {
+			if err := recheck(); err != nil {
+				return err
+			}
+		}
 	}
-	return err
 }

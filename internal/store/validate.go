@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"orcabox/internal/extensions"
 	"orcabox/internal/localfs"
 	"orcabox/internal/schema"
 )
@@ -31,6 +32,20 @@ func ValidGateway(addr string) bool {
 	return addr == "" || WebURL(addr) && !strings.Contains(addr, "?")
 }
 
+// A distribution may run on another platform with a different catalog.
+// Default IDs are only hints. Packaging still resolves the current recipes.
+func ValidAgentDefaults(ids []string) bool {
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		key := strings.ToLower(id)
+		if !ValidID(id) || seen[key] {
+			return false
+		}
+		seen[key] = true
+	}
+	return true
+}
+
 func validatePresets(a schema.Admin) error {
 	if len(a.Presets) == 0 || len(a.Presets) > 100 {
 		return errors.New("请保留 1 至 100 个预设方案")
@@ -43,6 +58,9 @@ func validatePresets(a schema.Admin) error {
 		ids[p.ID] = true
 		if !ValidGateway(p.Gateway) {
 			return errors.New("模型服务地址应为完整的 HTTP 或 HTTPS 地址，不能包含登录凭据或查询参数")
+		}
+		if !ValidAgentDefaults(p.DefaultAgentIDs) {
+			return errors.New("默认勾选的助手重复或无效，请重新选择")
 		}
 		selected := map[string]bool{}
 		for _, id := range p.ExtraIDs {
@@ -66,7 +84,10 @@ func ValidateExtra(x *schema.Extra, online bool) error {
 	if !ValidID(x.ID) || x.Name == "" || len(x.Name) > 200 || len(x.Description) > 4096 || len(x.Args) > 128 || strings.ContainsAny(x.Name, "\x00\r\n") {
 		return errors.New("请检查扩展名称和说明")
 	}
-	if x.Kind != "skill" && x.Kind != "mcp" {
+	if schema.ExtensionEntry(x.Kind) != "" {
+		return extensions.ValidateLocal(*x, x.Target)
+	}
+	if x.Alias != "" || x.Kind != "skill" && x.Kind != "mcp" {
 		return errors.New("不支持此扩展类型")
 	}
 	if x.Kind == "skill" && (x.Source != "local" || x.Entry != "" || len(x.Args) != 0) {

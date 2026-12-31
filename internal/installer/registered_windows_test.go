@@ -31,6 +31,34 @@ func TestRegistrationRejectsArbitraryExecutables(t *testing.T) {
 	}
 }
 
+// Use an extracted official Windows distribution, never the live registry
+// or an installer process. The early .NET stub omits product information.
+func TestOfficialOrcaUpgradeFromLegacyLauncher(t *testing.T) {
+	dir := os.Getenv("ORCABOX_TEST_OLD_ORCA_DIR")
+	if dir == "" {
+		t.Skip("set ORCABOX_TEST_OLD_ORCA_DIR to an extracted 1.4.184 desktop")
+	}
+	root := t.TempDir()
+	r := registration{dir: dir, displayName: "Orca", publisher: "stablyai", version: "1.4.184",
+		icon: filepath.Join(dir, "Orca.exe") + ",0", uninstall: `"` + filepath.Join(dir, "Uninstall Orca.exe") + `" /currentuser`}
+	if setup := os.Getenv("ORCABOX_TEST_OLD_SETUP"); setup != "" {
+		must(t, verifySetup(setup, "7765f7f085d04b7fe662ec664825fedd81427dd586023f945182a46e0a0cf5be"))
+		must(t, verifyOrcaFile(setup, setupDescription, r.version))
+	}
+	current, err := checkRegistration(r, root)
+	must(t, err)
+	if !signedOrcaVersion(current) || !validUpdateLocation(current, root) {
+		t.Fatal("official old desktop not eligible for in-place update")
+	}
+	if setup := os.Getenv("ORCABOX_TEST_NEW_SETUP"); setup != "" {
+		must(t, verifyOrcaUpdate(current, root, setup, &schema.Payload{Version: "1.4.326", SHA256: "cf6863de9fe14456745c42846596471e520a793fbbca100b0198857674f18508"}))
+	}
+	current.version = "1.4.185"
+	if signedOrcaVersion(current) {
+		t.Fatal("registry version disagreement ignored")
+	}
+}
+
 // Only read registry and signed application metadata. Do not open, execute,
 // install or update any programs during this optional integration test.
 func TestLocalOrcaRegistration(t *testing.T) {

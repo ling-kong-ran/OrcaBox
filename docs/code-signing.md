@@ -2,9 +2,9 @@
 
 OrcaBox is maintained by [ling-kong-ran](https://github.com/ling-kong-ran) under the [MIT License](../LICENSE).
 
-**Current status.** Versions [v0.1.0](https://github.com/ling-kong-ran/OrcaBox/releases/tag/v0.1.0) and [v0.1.1](https://github.com/ling-kong-ran/OrcaBox/releases/tag/v0.1.1) do not carry a Windows publisher signature. The SignPath integration is ready for review. The project has yet to apply to the Foundation.
+**Current status.** Windows releases through [v0.1.2](https://github.com/ling-kong-ran/OrcaBox/releases/tag/v0.1.2) do not carry a publisher signature. The SignPath integration is ready for review. The project has yet to apply to the Foundation.
 
-**适用范围**　请从 [GitHub Releases](https://github.com/ling-kong-ran/OrcaBox/releases) 获取发布文件。v0.1.0 和 v0.1.1 的 Windows 程序尚未使用发布者证书签名。项目已准备 SignPath 接入，正式签名需先申请并通过审核。
+**适用范围**　请从 [GitHub Releases](https://github.com/ling-kong-ran/OrcaBox/releases) 获取发布文件。到 v0.1.2 为止，Windows 程序尚未使用发布者证书签名。项目已准备 SignPath 接入，正式签名需先申请并通过审核。
 
 ## Signing and release process
 

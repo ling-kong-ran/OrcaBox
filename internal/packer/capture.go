@@ -1,167 +1,213 @@
 package packer
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 
 	"orcabox/internal/localfs"
+	"orcabox/internal/schema"
+	"orcabox/recipes"
 )
 
-// Capture the vendor's immutable artifacts from its published release
-// metadata. Do not run or source a remote installer on the packer's host.
-func (b *builder) capture(dir, id string) (executable, error) {
-	switch id {
-	case "antigravity":
-		return b.antigravity(dir)
-	case "kiro":
-		return b.kiro(dir)
-	case "cursor-cli":
-		return b.cursor(dir)
-	case "muse-code":
-		return b.muse(dir)
+// Binary sources are resolved only from the compiled catalog. Neither the
+// remote agent table nor a saved request can choose a URL or a parser.
+type artifactRecipe struct {
+	schema.Recipe
+	Artifact struct {
+		Format, Metadata, Root, Archive string
+		Entries                         []string
+		Arches, Systems, Triples        map[string]string
 	}
-	return executable{}, fmt.Errorf("没有可用的官方离线文件")
 }
 
-func (b *builder) muse(dir string) (executable, error) {
-	const root = "https://lookaside.facebook.com/lookaside/muse/download/?"
-	var channel struct {
-		Version, State string
-		ManifestURL    string `json:"manifest_url"`
+var artifacts = sync.OnceValue(func() map[string]artifactRecipe {
+	var entries []artifactRecipe
+	if json.Unmarshal(recipes.Agents, &entries) != nil {
+		return nil
 	}
-	if err := b.json("https://api.meta.ai/muse-code/channels/muse-stable", &channel); err != nil {
-		return executable{}, err
-	}
-	if !releaseTag.MatchString(channel.Version) || channel.State != "public" || !strings.HasPrefix(channel.ManifestURL, root) {
-		return executable{}, fmt.Errorf("Muse 暂无公开的离线版本")
-	}
-	var manifest struct {
-		Version           string
-		ChecksumAlgorithm string `json:"checksum_algorithm"`
-		Artifacts         map[string]struct{ URL, Checksum string }
-	}
-	if err := b.json(channel.ManifestURL, &manifest); err != nil {
-		return executable{}, err
-	}
-	arch := map[string]string{"amd64": "x86", "arm64": "aarch64"}[b.target.arch]
-	osID := b.target.os
-	if osID == "darwin" {
-		osID = "macos"
-	}
-	asset := manifest.Artifacts[arch+"_"+osID]
-	if manifest.Version != channel.Version || manifest.ChecksumAlgorithm != "sha256" || !strings.HasPrefix(asset.URL, root) {
-		return executable{}, fmt.Errorf("Muse 版本或平台信息不匹配")
-	}
-	file, err := b.download("Muse "+channel.Version, asset.URL, asset.Checksum)
-	if err != nil {
-		return executable{}, err
-	}
-	name := b.target.exe("muse")
-	err = b.copyBinary(file, filepath.Join(dir, name))
-	return executable{version: channel.Version, entry: name}, err
-}
-
-func (b *builder) copyBinary(source, dest string) error {
-	f, err := os.Open(source)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return localfs.NewFile(dest, checkedReader{b.ctx, f}, 0700, 4<<30)
-}
-
-func (b *builder) antigravity(dir string) (executable, error) {
-	const manifest = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/"
-	var data struct{ Version, URL, SHA512 string }
-	err := b.json(manifest+b.target.os+"_"+b.target.arch+".json", &data)
-	if err != nil {
-		return executable{}, err
-	}
-	if !releaseTag.MatchString(data.Version) || !strings.HasPrefix(data.URL, "https://storage.googleapis.com/antigravity-public/antigravity-cli/") {
-		return executable{}, fmt.Errorf("Antigravity 版本清单无效")
-	}
-	file, err := b.download("Antigravity "+data.Version, data.URL, "sha512:"+data.SHA512)
-	if err != nil {
-		return executable{}, err
-	}
-	name := b.target.exe("agy")
-	if strings.HasSuffix(data.URL, ".tar.gz") {
-		err = b.unpack(file, path.Base(data.URL), dir, func(s string) string {
-			if s == "antigravity" || s == "agy" {
-				return name
+	result := map[string]artifactRecipe{}
+	for _, e := range entries {
+		spec := e.Artifact
+		switch spec.Format {
+		case "release-archive":
+			if e.Carrier != "github_release" || e.Package == "" || spec.Archive == "" {
+				continue
 			}
-			return ""
-		})
-	} else {
-		err = b.copyBinary(file, filepath.Join(dir, name))
-	}
-	return executable{version: data.Version, entry: name}, err
-}
-
-func (b *builder) kiro(dir string) (executable, error) {
-	const root = "https://prod.download.cli.kiro.dev/stable/"
-	var release struct {
-		Version  string
-		Packages []struct{ TargetTriple, FileType, Download, SHA256 string }
-	}
-	if err := b.json(root+"latest/manifest.json", &release); err != nil {
-		return executable{}, err
-	}
-	triple := b.target.triple()
-	if b.target.os == "darwin" {
-		triple = "universal-apple-darwin"
-	}
-	for _, a := range release.Packages {
-		if a.TargetTriple != triple || a.FileType != "zip" {
+		case "channel-manifest", "platform-manifest", "package-list", "versioned-archive":
+			if e.Carrier != "installer_capture" || !strings.HasPrefix(spec.Root, "https://") {
+				continue
+			}
+		default:
 			continue
 		}
-		if !releaseTag.MatchString(release.Version) || !safePath(a.Download) || !strings.HasPrefix(a.Download, release.Version+"/") {
-			return executable{}, fmt.Errorf("Kiro 版本清单无效")
+		result[e.ID] = e
+	}
+	return result
+})
+
+func trustedArtifact(r schema.Recipe) bool {
+	e, ok := artifacts()[r.ID]
+	return ok && e.Carrier == r.Carrier && e.Command == r.Command && e.Package == r.Package && e.URL == r.URL
+}
+
+func (r artifactRecipe) expand(p platform, value string) string {
+	ext := ".tar.gz"
+	if p.os == "windows" {
+		ext = ".zip"
+	}
+	return strings.NewReplacer("{command}", r.Command, "{ext}", ext, "{triple}", p.triple(),
+		"{os}", p.os, "{arch}", p.arch, "{cpu}", p.cpu()).Replace(value)
+}
+
+type artifact struct {
+	version, url, digest, archive string
+}
+
+// These are release metadata formats, independent of launch identifiers.
+// Only read installer text for a pinned version. Never execute it.
+func (b *builder) resolveArtifact(r artifactRecipe) (artifact, error) {
+	spec := r.Artifact
+	errInvalid := fmt.Errorf("%s 版本或平台信息不匹配", r.Name)
+	switch spec.Format {
+	case "release-archive":
+		name := r.expand(b.target, spec.Archive)
+		a, version, err := b.github(r.Package, exact(name))
+		return artifact{version, a.URL, a.Digest, name}, err
+	case "platform-manifest":
+		var data struct{ Version, URL, SHA512 string }
+		if err := b.json(r.expand(b.target, spec.Metadata), &data); err != nil {
+			return artifact{}, err
 		}
-		file, err := b.download("Kiro "+release.Version, root+a.Download, a.SHA256)
+		out := artifact{version: data.Version, url: data.URL, digest: "sha512:" + data.SHA512}
+		if strings.HasSuffix(data.URL, ".tar.gz") {
+			out.archive = path.Base(data.URL)
+		}
+		return out, nil
+	case "channel-manifest":
+		var channel struct {
+			Version, State string
+			ManifestURL    string `json:"manifest_url"`
+		}
+		if err := b.json(spec.Metadata, &channel); err != nil {
+			return artifact{}, err
+		}
+		if !releaseTag.MatchString(channel.Version) || channel.State != "public" || !strings.HasPrefix(channel.ManifestURL, spec.Root) {
+			return artifact{}, errInvalid
+		}
+		var manifest struct {
+			Version           string
+			ChecksumAlgorithm string `json:"checksum_algorithm"`
+			Artifacts         map[string]struct{ URL, Checksum string }
+		}
+		if err := b.json(channel.ManifestURL, &manifest); err != nil {
+			return artifact{}, err
+		}
+		if manifest.Version != channel.Version || manifest.ChecksumAlgorithm != "sha256" {
+			return artifact{}, errInvalid
+		}
+		arch, system := b.target.arch, b.target.os
+		if alt := spec.Arches[arch]; alt != "" {
+			arch = alt
+		}
+		if alt := spec.Systems[system]; alt != "" {
+			system = alt
+		}
+		a := manifest.Artifacts[arch+"_"+system]
+		return artifact{version: channel.Version, url: a.URL, digest: a.Checksum}, nil
+	case "package-list":
+		var release struct {
+			Version  string
+			Packages []struct{ TargetTriple, FileType, Download, SHA256 string }
+		}
+		if err := b.json(spec.Root+spec.Metadata, &release); err != nil {
+			return artifact{}, err
+		}
+		triple := b.target.triple()
+		if alt := spec.Triples[b.target.os]; alt != "" {
+			triple = alt
+		}
+		for _, a := range release.Packages {
+			if a.TargetTriple != triple || a.FileType != "zip" {
+				continue
+			}
+			if !safePath(a.Download) || !strings.HasPrefix(a.Download, release.Version+"/") {
+				return artifact{}, errInvalid
+			}
+			return artifact{release.Version, spec.Root + a.Download, a.SHA256, a.Download}, nil
+		}
+		return artifact{}, fmt.Errorf("%s 暂无适配该平台的离线包", r.Name)
+	case "versioned-archive":
+		data, err := b.metadata(r.URL)
+		if err != nil {
+			return artifact{}, err
+		}
+		version := regexp.MustCompile(regexp.QuoteMeta(spec.Root) + `([0-9A-Za-z_.-]+)/`)
+		match := version.FindStringSubmatch(string(data))
+		if match == nil || !releaseTag.MatchString(match[1]) {
+			return artifact{}, errInvalid
+		}
+		name := r.expand(b.target, spec.Archive)
+		url := match[0] + name
+		digest, err := b.metadata(url + ".sha256")
+		if err != nil {
+			return artifact{}, err
+		}
+		fields := strings.Fields(string(digest))
+		if len(fields) == 0 {
+			return artifact{}, errInvalid
+		}
+		return artifact{match[1], url, fields[0], name}, nil
+	}
+	return artifact{}, errInvalid
+}
+
+func (b *builder) capture(dir, id string) (executable, error) {
+	r, ok := artifacts()[id]
+	if !ok || !supportsPlatform(r.Platforms, b.target.os) {
+		return executable{}, fmt.Errorf("没有适用于目标系统的官方离线文件")
+	}
+	a, err := b.resolveArtifact(r)
+	if err != nil {
+		return executable{}, err
+	}
+	// GitHub assets are already bound to the exact repository, release
+	// tag and digest by github(). Other manifests use a pinned CDN prefix.
+	if !releaseTag.MatchString(a.version) || !strings.HasPrefix(a.url, r.Artifact.Root) {
+		return executable{}, fmt.Errorf("%s 版本或下载地址无效", r.Name)
+	}
+	file, err := b.download(r.Name+" "+a.version, a.url, a.digest)
+	if err != nil {
+		return executable{}, err
+	}
+	name := b.target.exe(r.Command)
+	if a.archive == "" {
+		f, err := os.Open(file)
 		if err != nil {
 			return executable{}, err
 		}
-		if err = b.unpack(file, a.Download, dir, keepAll); err != nil {
-			return executable{}, err
+		defer f.Close()
+		err = localfs.NewFile(filepath.Join(dir, name), checkedReader{b.ctx, f}, 0700, 4<<30)
+		return executable{version: a.version, entry: name}, err
+	}
+	filter := keepAll
+	if len(r.Artifact.Entries) > 0 {
+		filter = func(p string) string {
+			if slices.Contains(r.Artifact.Entries, p) {
+				return name
+			}
+			return ""
 		}
-		entry, err := locate(dir, "kiro-cli")
-		return executable{entry: entry, version: release.Version}, err
 	}
-	return executable{}, fmt.Errorf("Kiro 暂无适配该平台的离线包")
-}
-
-var cursorVersion = regexp.MustCompile("https://downloads[.]cursor[.]com/lab/([0-9A-Za-z_.-]+)/")
-
-func (b *builder) cursor(dir string) (executable, error) {
-	data, err := b.metadata("https://cursor.com/install")
-	if err != nil {
+	if err = b.unpack(file, a.archive, dir, filter); err != nil {
 		return executable{}, err
 	}
-	match := cursorVersion.FindStringSubmatch(string(data))
-	if match == nil || !releaseTag.MatchString(match[1]) {
-		return executable{}, fmt.Errorf("未找到 Cursor 版本")
-	}
-	url := match[0] + b.target.os + "/" + b.target.cpu() + "/agent-cli-package.tar.gz"
-	digest, err := b.metadata(url + ".sha256")
-	if err != nil {
-		return executable{}, err
-	}
-	fields := strings.Fields(string(digest))
-	if len(fields) == 0 {
-		return executable{}, fmt.Errorf("无法确认 Cursor 的校验信息")
-	}
-	file, err := b.download("Cursor "+match[1], url, fields[0])
-	if err != nil {
-		return executable{}, err
-	}
-	if err = b.unpack(file, path.Base(url), dir, keepAll); err != nil {
-		return executable{}, err
-	}
-	entry, err := locate(dir, "cursor-agent")
-	return executable{entry: entry, version: match[1]}, err
+	entry, err := locate(dir, name)
+	return executable{version: a.version, entry: entry}, err
 }

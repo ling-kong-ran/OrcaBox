@@ -8,7 +8,23 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"orcabox/internal/schema"
 )
+
+func TestStopOrcaPermissionRequiresConfirmedUpgrade(t *testing.T) {
+	for _, req := range []schema.InstallRequest{
+		{StopOrcaBackground: true},
+		{StopOrcaBackground: true, CloseOrca: true},
+		{StopOrcaBackground: true, UpgradeOrca: true},
+		{StopOrcaBackground: true, UpgradeOrca: true, CloseOrca: true, Isolated: true},
+	} {
+		err := Install(context.Background(), req, nil)
+		if err == nil || !strings.Contains(err.Error(), "确认退出") {
+			t.Fatalf("unexpected request accepted: %+v, %v", req, err)
+		}
+	}
+}
 
 func TestRetryPreflightDoesNotAcceptChangesOrIgnoreCancellation(t *testing.T) {
 	for _, action := range []string{"continue", "cancel", "changed", "replaced", "no client", "non-retryable"} {
@@ -23,9 +39,9 @@ func TestRetryPreflightDoesNotAcceptChangesOrIgnoreCancellation(t *testing.T) {
 			must(t, err)
 			must(t, file.Close())
 			paused, checked := 0, 0
-			p := upgradePause{zip: zip, source: info, prompt: func(message, line string) error {
+			p := upgradePause{zip: zip, source: info, prompt: func(message, line string, canStop bool) (bool, error) {
 				paused++
-				if !strings.Contains(line, "尚未展开") || message == "" {
+				if canStop || !strings.Contains(line, "尚未展开") || message == "" {
 					t.Fatal(line)
 				}
 				switch action {
@@ -38,7 +54,7 @@ func TestRetryPreflightDoesNotAcceptChangesOrIgnoreCancellation(t *testing.T) {
 					put(t, zip, "package")
 					must(t, os.Chtimes(zip, info.ModTime(), info.ModTime()))
 				}
-				return nil
+				return false, nil
 			}}
 			if action == "no client" {
 				p.prompt = nil

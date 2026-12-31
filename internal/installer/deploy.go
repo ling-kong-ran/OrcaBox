@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,8 +34,12 @@ func Install(ctx context.Context, req schema.InstallRequest, progress schema.Pro
 // InstallWithRetry can pause at desktop checks. The same invocation owns the
 // archive, private staging directory and installation lock until completion.
 func InstallWithRetry(ctx context.Context, req schema.InstallRequest, progress schema.Progress, retry schema.RetryPrompt) error {
+	requestedAt := time.Now()
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if req.StopOrcaBackground && (!req.UpgradeOrca || !req.CloseOrca || req.Isolated) {
+		return errors.New("仅在确认退出并更新本机 Orca 时可以结束后台进程")
 	}
 	progress = reporter(progress)
 	progress(2, "正在检查离线包", "")
@@ -46,6 +51,11 @@ func InstallWithRetry(ctx context.Context, req schema.InstallRequest, progress s
 	req.Gateway = strings.TrimSpace(req.Gateway)
 	if err = ValidateService(req.Gateway, req.APIKey); err != nil {
 		return err
+	}
+	if req.Model != nil {
+		if err := ValidateModel(*req.Model); err != nil {
+			return err
+		}
 	}
 	b, err := openBundle(req.ZipPath)
 	if err != nil {
@@ -96,10 +106,8 @@ func InstallWithRetry(ctx context.Context, req schema.InstallRequest, progress s
 	} else if old.Isolated != req.Isolated {
 		return errors.New("不能混用测试目录和正式安装目录")
 	}
-	if !req.Isolated && old != nil {
-		if _, _, err = serviceValues(old, req.Gateway, req.APIKey); err != nil {
-			return err
-		}
+	if err := resolveInstallModels(&req, old); err != nil {
+		return err
 	}
 	skipSetup := current != nil && !req.UpgradeOrca
 	if required := b.stagingSize(skipSetup); required > 0 {
@@ -121,6 +129,9 @@ func InstallWithRetry(ctx context.Context, req schema.InstallRequest, progress s
 	progress(56, "正在合并团队与个人扩展", "")
 	d := plan(stage, req, b.manifest, old)
 	d.closeOrca = req.CloseOrca
+	if req.StopOrcaBackground && current != nil && current.Running {
+		d.stopOrcaBefore = requestedAt
+	}
 	if current != nil {
 		d.state.ReusedOrcaVersion = current.Version
 	}
@@ -139,8 +150,10 @@ func InstallWithRetry(ctx context.Context, req schema.InstallRequest, progress s
 	}
 	// An extension-only update must not reapply a service configuration
 	// the user has since adjusted in Orca's own settings.
-	if old != nil && req.Gateway == "" && req.APIKey == "" && len(b.manifest.Agents) == 0 {
+	if old != nil && req.Gateway == "" && req.APIKey == "" && old.Model == d.state.Model &&
+		old.CatalogReady == d.state.CatalogReady && slices.Equal(old.Models, d.state.Models) && old.ModelAPIs.Equal(d.state.ModelAPIs) && b.manifest.PackType == "update-ext" {
 		d.state.GatewaySync = old.GatewaySync
+		d.state.AllAgentSettings = old.AllAgentSettings
 	}
 	published := false
 	defer func() {
@@ -148,7 +161,7 @@ func InstallWithRetry(ctx context.Context, req schema.InstallRequest, progress s
 			discardUnpublished(&d.state, old)
 		}
 	}()
-	if err = writeLaunchers(stage, &d.state); err != nil {
+	if err = d.stageLaunchers(); err != nil {
 		return fmt.Errorf("创建助手启动程序失败：%w", err)
 	}
 	if err = bridge.WritePlugin(stage, &d.state); err != nil {
@@ -164,6 +177,7 @@ func InstallWithRetry(ctx context.Context, req schema.InstallRequest, progress s
 		return errors.New("本机 Orca 在准备期间发生变化，请重新检查后再试")
 	}
 	if req.UpgradeOrca {
+		defer d.releaseSetup()
 		if err := pause.prepare(ctx, d, func() error {
 			return prepareRegisteredUpgrade(ctx, d, progress)
 		}); err != nil {
@@ -179,11 +193,15 @@ func InstallWithRetry(ctx context.Context, req schema.InstallRequest, progress s
 	// Cancellation is accepted up to publication. Once we start renaming,
 	// always finish or restore the transaction before returning.
 	if d.upgrade == nil {
+		if err = schema.BeginCommit(ctx); err != nil {
+			return err
+		}
 		progress(71, "正在安装助手和扩展", "")
 	}
-	if err = d.publish(); err != nil {
+	if err = d.publish(progress); err != nil {
 		return err
 	}
+	d.releaseSetup()
 	published = true
 	if err = integrate(&d.state, old, req, progress); err != nil {
 		return err
@@ -222,11 +240,21 @@ func integrate(s, old *schema.State, req schema.InstallRequest, progress schema.
 			s.ChatDefaultConfigured = true
 		}
 	}
-	progress(78, "正在接入本机技能", "")
 	if home, err := os.UserHomeDir(); err == nil {
-		s.Warnings = append(s.Warnings, bridge.SyncSkills(home, s, old)...)
-	} else if len(s.Skills) > 0 {
-		s.Warnings = append(s.Warnings, "找不到用户目录，暂时无法共享技能")
+		step := "正在同步团队扩展"
+		if !installing {
+			step = "正在恢复团队扩展"
+		}
+		progress(79, step, "")
+		s.Warnings = append(s.Warnings, bridge.SyncTeamFiles(home, s, old, !installing)...)
+		if installing {
+			for _, kind := range slices.Sorted(maps.Keys(s.DocumentSync)) {
+				r := s.DocumentSync[kind]
+				progress(79, step, fmt.Sprintf("%s已同步到 %d 个文件，备份 %d 个，未完成 %d 个", schema.DocumentTitle(kind), r.Files, r.Backups, r.Failed))
+			}
+		}
+	} else if len(s.Skills)+len(s.Extensions) > 0 {
+		s.Warnings = append(s.Warnings, "找不到用户目录，暂时无法共享技能及团队扩展")
 	}
 	if len(s.Agents) > 0 {
 		if err := bridge.AddPath(s.InstallDir); err != nil {
@@ -253,9 +281,36 @@ func integrate(s, old *schema.State, req schema.InstallRequest, progress schema.
 			s.Warnings = append(s.Warnings, err.Error())
 		}
 	}
+	if slices.ContainsFunc(s.Extensions, func(e schema.Extra) bool { return e.Kind == "plugin" }) || old != nil && len(old.Plugins) > 0 {
+		progress(88, "正在检查 Orca 插件", "通过本机 Orca 核对插件和所需权限")
+		cli, _ := selectDesktop(s, desktopCLI)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		s.Warnings = append(s.Warnings, bridge.SyncPlugins(ctx, cli, s, old)...)
+		cancel()
+		for _, plugin := range s.Plugins {
+			msg := plugin.Note
+			if plugin.State == "installed" {
+				msg = "已安装"
+			}
+			progress(89, "正在接入 Orca 插件", plugin.Name+" · "+msg)
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	s.Warnings = append(s.Warnings, bridge.Verify(ctx, s, func(line string) { progress(92, "正在检查助手和扩展", line) })...)
+	check := *s
+	if s.PackType == "update-ext" {
+		check.ServiceAgentIDs = []string{}
+	}
+	s.Warnings = append(s.Warnings, bridge.Verify(ctx, &check, func(line string) { progress(92, "正在检查助手和扩展", line) })...)
+	if installing && s.HasServiceTargets() && s.Gateway != "" && key != "" &&
+		(old == nil || len(req.Gateway) > 0 || req.APIKey != "" || old.Model != s.Model ||
+			old.CatalogReady != s.CatalogReady || !slices.Equal(old.Models, s.Models) || !old.ModelAPIs.Equal(s.ModelAPIs) || s.PackType != "update-ext") {
+		progress(94, "正在设置助手的模型服务", "正在为 Orca 的所有助手配置服务，修改前备份原文件")
+		s.NativeConfig = bridge.InstallNativeConfig(s, key)
+		if n := s.NativeConfig; n != nil && len(n.Failed) > 0 {
+			progress(94, "部分助手配置未写入", "可在服务配置中点“获取模型”重试。未完成的助手："+strings.Join(n.Failed, "、"))
+		}
+	}
 	if installing && s.GatewaySync == gatewayPending {
 		progress(95, "正在同步 Orca 智能体设置", "")
 		syncRunningOrca(s)
@@ -347,11 +402,11 @@ func Rollback(ctx context.Context, dir string, isolated bool, progress schema.Pr
 			return errors.New("备份或已安装的组件不完整，已取消回滚")
 		}
 	}
-	if err = ctx.Err(); err != nil {
+	if err = schema.BeginCommit(ctx); err != nil {
 		return err
 	}
 	progress(60, "正在恢复原有组件", "")
-	if err = t.apply(dir, old); err != nil {
+	if err = t.commit(dir, old, nil, progress); err != nil {
 		return err
 	}
 	committed = true

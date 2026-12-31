@@ -17,6 +17,10 @@ import (
 
 const maxChatSettings = 4 << 20
 
+// A full catalog may repeat a model ID as a key, a label and an allowlist
+// entry. Keep the desktop limit independent from these larger agent files.
+const maxNativeSettings = 8 << 20
+
 var (
 	errChatPath    = errors.New("Orca 设置路径、链接或权限不安全，未修改聊天偏好")
 	errChatJSON    = errors.New("Orca 设置格式或活动配置记录无效，未修改聊天偏好")
@@ -79,6 +83,20 @@ type chatFile struct {
 }
 
 func readChatFile(name string) (chatFile, error) {
+	f, err := readSettingsFile(name, 1, maxChatSettings)
+	if err == nil && !utf8.Valid(f.data) {
+		return chatFile{}, errChatJSON
+	}
+	return f, err
+}
+
+// A damaged, non-UTF-8 or zero-length file is still a valid original
+// for a byte-exact backup. Validate encoding only when rendering it.
+func readNativeFile(name string) (chatFile, error) {
+	return readSettingsFile(name, 0, maxNativeSettings)
+}
+
+func readSettingsFile(name string, minSize, maxSize int64) (chatFile, error) {
 	check := func() (os.FileInfo, error) {
 		if err := chatFolder(filepath.Dir(name), false); err != nil {
 			return nil, err
@@ -95,7 +113,7 @@ func readChatFile(name string) (chatFile, error) {
 	if !info.Mode().IsRegular() || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
 		return chatFile{}, errChatPath
 	}
-	if info.Size() < 1 || info.Size() > maxChatSettings {
+	if info.Size() < minSize || info.Size() > maxSize {
 		return chatFile{}, errChatJSON
 	}
 	f, err := os.Open(name)
@@ -107,7 +125,7 @@ func readChatFile(name string) (chatFile, error) {
 	if err != nil || !os.SameFile(info, actual) || !localfs.SingleLink(f) {
 		return chatFile{}, errChatPath
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxChatSettings+1))
+	data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
 	if err != nil {
 		return chatFile{}, err
 	}
@@ -115,9 +133,6 @@ func readChatFile(name string) (chatFile, error) {
 	if err != nil || !os.SameFile(actual, after) || int64(len(data)) != info.Size() ||
 		!info.ModTime().Equal(after.ModTime()) {
 		return chatFile{}, errChatChanged
-	}
-	if !utf8.Valid(data) {
-		return chatFile{}, errChatJSON
 	}
 	return chatFile{actual, data}, nil
 }
@@ -161,6 +176,10 @@ func chatSettingsPath(home string, configDirs []string) (string, error) {
 // Mask JSONC comments and trailing commas with spaces. Preserving byte
 // offsets lets us edit just the selected token in the original document.
 func maskChatComments(raw []byte) ([]byte, error) {
+	return maskJSONC(raw, true)
+}
+
+func maskJSONC(raw []byte, maskTrailing bool) ([]byte, error) {
 	b := bytes.Clone(raw)
 	if bytes.HasPrefix(b, []byte("\xef\xbb\xbf")) {
 		copy(b, "   ")
@@ -209,7 +228,7 @@ func maskChatComments(raw []byte) ([]byte, error) {
 			}
 			comma = i
 		case '}', ']':
-			if last == ',' {
+			if maskTrailing && last == ',' {
 				b[comma] = ' '
 			}
 		}

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"orcabox/internal/bundlezip"
 	"orcabox/internal/localfs"
 )
 
@@ -340,7 +341,7 @@ func (b *builder) writeDependencies(z *zip.Writer, bundle *npmBundle, plan []npm
 		}
 		seen[key] = true
 		expanded += size
-		h := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: b.m.CreatedAt}
+		h := &zip.FileHeader{Name: name, Method: bundlezip.Method(name, size), Modified: b.m.CreatedAt}
 		h.SetMode(0644 | mode&0111)
 		dst, err := z.CreateHeader(h)
 		if err != nil {
